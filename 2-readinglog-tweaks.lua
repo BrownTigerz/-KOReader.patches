@@ -6,7 +6,7 @@ KOReader user patch for stevenzamora1's Reading Log 1.4+
 Hooks: package.loaded.readinglog_kit (and Bookshelf's almanac_kit).
 Upstream: https://github.com/stevenzamora1/reading-log
 
-Version: 2.9.9
+Version: 2.10.1
 
   This Book          The book you're on: time spent, sessions this week,
                      pages today, pace, and when you'll finish at your
@@ -73,7 +73,7 @@ Versioning: 1.x fixes/features, 2.0.0 settings schema changes.
 Changelog: changelog/2-readinglog-tweaks.md
 ]]
 
-local PATCH_VERSION = "2.9.9"
+local PATCH_VERSION = "2.10.1"
 
 local logger = require("logger")
 local TAG = "[readinglog-tweaks]"
@@ -3869,6 +3869,15 @@ local function apply(A)
             redrawAll()
         end
         local buttons = {}
+        -- 2.10.1 (TK): OrbitShelf's Book Page first, when it's installed
+        local O = package.loaded["orbitshelf_core"]
+        local HS = type(O) == "table" and O.HomeScreens
+        if type(HS) == "table" and type(HS.openPage) == "function" then
+            buttons[#buttons + 1] = { { text = "Book Page", callback = function()
+                close()
+                UIManager:nextTick(function() pcall(HS.openPage, fp) end)
+            end } }
+        end
         -- status: Reading / On hold / Finished, like the file browser's
         if okB and okF and type(fmu.genStatusButtonsRow) == "function" then
             local dsf = fp
@@ -4452,6 +4461,15 @@ local function apply(A)
             if compactOn() and showSidepanelCompact(fp) then
                 return
             end
+            -- 2.10.0: OrbitShelf 2.2.7+ with Use BookOrbit off: the book's Book Page
+            if boOn() then
+                local O = package.loaded["orbitshelf_core"]
+                if type(O) == "table" and type(O.boActive) == "function" and not O.boActive()
+                        and type(O.HomeScreens) == "table" and type(O.HomeScreens.openPage) == "function" then
+                    local okp, shown = pcall(O.HomeScreens.openPage, fp)
+                    if okp and shown then return end
+                end
+            end
             if boOn() and boPlugin() then
                 local id = boBookId(fp)
                 if id ~= nil then
@@ -4499,6 +4517,9 @@ local function apply(A)
     local SRC_CARDS = { "pick", "dust", "club", "discover" }
     local _bo_api_ok
     local function boAvail()
+        -- 2.10.1: OrbitShelf's Use BookOrbit off: every card is this device's
+        local O = package.loaded["orbitshelf_core"]
+        if type(O) == "table" and type(O.boActive) == "function" and not O.boActive() then return false end
         local st = G_reader_settings and G_reader_settings:readSetting("bookorbit")
         if type(st) ~= "table" or not (st.server_url and st.userkey) then return false end
         if _bo_api_ok == nil then _bo_api_ok = pcall(require, "bookorbit_api") end

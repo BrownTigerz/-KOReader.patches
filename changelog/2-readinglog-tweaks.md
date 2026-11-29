@@ -2,6 +2,15 @@
 
 `2-readinglog-tweaks.lua`, newest first. Everything before 2.9.9 was moved here unchanged from the patch file on Nov 16, 2026.
 
+## 2.10.1 (2026-11-27)
+
+- Hold A Cover: Book Page first in the quick menu when OrbitShelf is installed.
+- With OrbitShelf's Use BookOrbit off, every card uses this device's books (no BookOrbit picks).
+
+## 2.10.0 (2026-11-27)
+
+- Book Tap Opens: BookOrbit, with OrbitShelf 2.2.7 or newer and its Use BookOrbit switch off (or BookOrbit not installed): a book opens its Book Page instead. Nothing changes otherwise.
+
 ## 2.9.9 (2026-11-16)
 
 - Critter rewards stay at the critter's feet with SimpleUI 3.1.0, which adds a few rows under the critter for its new shadow (they were drawn that much lower).

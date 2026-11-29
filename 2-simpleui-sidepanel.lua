@@ -1,10 +1,10 @@
--- SimpleUI Side Panel v1.0.37
--- Version: 1.0.37
+-- SimpleUI Side Panel v1.0.40
+-- Version: 1.0.40
 -- Tools → SimpleUI Side Panel
 -- Full edge-swipe panel for SimpleUI (TBR, collections, new, history, BookOrbit).
 -- Changelog: changelog/2-simpleui-sidepanel.md
 
-local VERSION = "1.0.37"
+local VERSION = "1.0.40"
 local TAG = "simpleui-sidepanel " .. VERSION .. ":"
 local SETTINGS_KEY = "simpleui_sidepanel"
 local OLD_KEY = "simpleui_mod"
@@ -150,7 +150,31 @@ local function historyList()
 end
 
 -- True when the BookOrbit plugin is present (BO-only settings are hidden otherwise)
+-- 1.0.38: OrbitShelf 2.2.7+ with Use BookOrbit off: the panel is this device's only
+-- (BookOrbit's lists and buttons go; Book Page takes the BookOrbit button's place)
+local function orbitShelfOff()
+    local O = package.loaded["orbitshelf_core"]
+    return type(O) == "table" and type(O.boActive) == "function" and not O.boActive()
+        and type(O.HomeScreens) == "table" and type(O.HomeScreens.openPage) == "function" and O or nil
+end
+
+-- 1.0.39: OrbitShelf's Book Page opener (any Use BookOrbit state), or nil without OrbitShelf
+local function bookPageHS()
+    local O = package.loaded["orbitshelf_core"]
+    local HS = type(O) == "table" and O.HomeScreens
+    return type(HS) == "table" and type(HS.openPage) == "function" and HS or nil
+end
+local function openBookPage(fp, bo_id)
+    local HS = bookPageHS()
+    if not HS then return false end
+    local ok, shown
+    if type(HS.openAny) == "function" then ok, shown = pcall(HS.openAny, fp, bo_id)
+    elseif type(fp) == "string" and fp ~= "" then ok, shown = pcall(HS.openPage, fp) end
+    return ok and shown and true or false
+end
+
 local function bookOrbitInstalled()
+    if orbitShelfOff() then return false end
     local lfs = require("libs/libkoreader-lfs")
     if lfs.attributes("plugins/bookorbit.koplugin/main.lua", "mode") == "file" then return true end
     if lfs.attributes("plugins/BookOrbit.koplugin/main.lua", "mode") == "file" then return true end
@@ -584,6 +608,7 @@ local function showCompactBookDetail(hs, opts)
     else
     -- 1.0.32: says what opening it means: Read, Continue Reading or Read Again
     local open_text = _("Open")
+    if not open_enabled and orbitShelfOff() then open_text = _("Not on this Kobo") end
     if open_enabled then
         if status == "complete" or (percent and percent >= 1) then open_text = _("Read Again")
         elseif percent and percent > 0 then open_text = _("Continue Reading")
@@ -604,6 +629,16 @@ local function showCompactBookDetail(hs, opts)
             end
         end,
     }
+    end
+    -- 1.0.39: the Book Page button whenever OrbitShelf is installed (was: only with Use BookOrbit off)
+    if bookPageHS() and (open_enabled or (bo_id and not orbitShelfOff())) then
+        row1[#row1 + 1] = {
+            text = _("Book Page"),
+            callback = function()
+                closeDlg()
+                UIManager:nextTick(function() openBookPage(open_enabled and fp or nil, bo_id) end)
+            end,
+        }
     end
     if show_bo_btn then
         row1[#row1 + 1] = {
@@ -650,6 +685,12 @@ local function showCompactBookDetail(hs, opts)
             end,
         }
     end
+    if opts.remove_label and type(opts.on_remove) == "function" then
+        row2[#row2 + 1] = {
+            text = opts.remove_label,
+            callback = function() closeDlg() pcall(opts.on_remove) end,
+        }
+    end
     row2[#row2 + 1] = {
         text = _("Cancel"),
         callback = function()
@@ -681,7 +722,7 @@ local function showCompactBookDetail(hs, opts)
 
     dlg = InputContainer:new{
         dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh },
-        modal = true,
+        -- 1.0.39: not modal, so KOReader's screenshot dialog (and other popups) show on top
         name = "sui_sidepanel_compact_detail",
         CenterContainer:new{
             dimen = Geom:new{ w = sw, h = sh },
@@ -767,6 +808,11 @@ local function openTBRPanel(hs, view, switching, reuse)
     -- View: "tbr" (To Be Read), "new" (Newly Added), "history" (Recent History)
     local view = tbr_panel_view
     local coll_name = view:sub(1, 5) == "coll:" and view:sub(6) or nil
+    -- 1.0.39: Use BookOrbit off (OrbitShelf): a BookOrbit view shows this device's nearest one
+    -- until it's on again (the saved view stays as it was). 1.0.40 (TK): BookOrbit's Newly
+    -- Added -> Newly Added (was To Be Read); a BookOrbit list -> To Be Read; History follows
+    -- its own source (this device's with BookOrbit off)
+    if view:sub(1, 3) == "bo:" and orbitShelfOff() then view = (view == "bo:new") and "new" or "tbr" end
     local bo_view = (view:sub(1, 3) == "bo:") and view or nil
     local list, view_title
     if coll_name then
@@ -1109,18 +1155,46 @@ local function openTBRPanel(hs, view, switching, reuse)
                 })
                 return true
             end
-            -- Hold still opens full BookOrbit book detail (same as catalog hold)
-            function row:onHoldRow() openBoDetail(entry) return true end
+            -- 1.0.39 (TK): hold opens OrbitShelf's Book Page when it's installed (the book on
+            -- the device, else the BookOrbit book); without it, BookOrbit's book detail
+            function row:onHoldRow()
+                if bookPageHS() then
+                    close()
+                    UIManager:nextTick(function()
+                        if not openBookPage(fp, entry and entry.id) then openBoDetail(entry) end
+                    end)
+                    return true
+                end
+                openBoDetail(entry)
+                return true
+            end
         else
             function row:onTapRow()
                 showCompactBookDetail(hs, {
                     title = title, authors = authors, fp = fp, entry = nil,
                     percent = percent, status = status, on_device = true,
                     is_bo = false,
+                    -- 1.0.39: Remove From To Be Read / a collection lives here now that
+                    -- hold opens the Book Page
+                    remove_label = (view == "tbr" or coll_name) and bookPageHS() and string.format(_("Remove from %s"),
+                        coll_name and collLabel(coll_name) or _("To Be Read")) or nil,
+                    on_remove = function()
+                        if coll_name then collRemove(fp, coll_name) else tbrRemove(fp) end
+                        changed = true
+                        close()
+                        UIManager:nextTick(function() openTBRPanel(hs, tbr_panel_view, true) end)
+                    end,
                 })
                 return true
             end
             function row:onHoldRow()
+                -- 1.0.39 (TK): hold opens OrbitShelf's Book Page when it's installed
+                -- (Remove From To Be Read moves to the tap window)
+                if bookPageHS() and type(fp) == "string" and fp ~= "" then
+                    close()
+                    UIManager:nextTick(function() openBookPage(fp) end)
+                    return true
+                end
                 if view ~= "tbr" and not coll_name then return false end
                 local ButtonDialog = require("ui/widget/buttondialog")
                 local dlg

@@ -2,6 +2,21 @@
 
 Newest first. Moved here from the patch in 1.0.37 (old entries unchanged; they had no dates).
 
+
+## 1.0.40 (2026-11-27)
+
+- With OrbitShelf's Use BookOrbit off, BookOrbit's Newly Added view shows this device's Newly Added (was To Be Read); a BookOrbit list still shows To Be Read, and History shows this device's.
+
+## 1.0.39 (2026-11-27)
+
+- A hold on a book opens OrbitShelf's Book Page when OrbitShelf is installed (a book on the device, else the BookOrbit book), in every view. Remove From To Be Read / a collection moved into the tap window.
+- The tap window has a Book Page button whenever OrbitShelf is installed, and no longer stays on top of everything: KOReader's screenshot shows over it.
+- With OrbitShelf's Use BookOrbit off, a BookOrbit view shows To Be Read until it's on again (your view stays saved), so nothing opens BookOrbit and no grey Open is left.
+
+## 1.0.38 (2026-11-27)
+
+- With OrbitShelf 2.2.7 or newer and its Use BookOrbit switch off, the panel is this device's only: BookOrbit's lists and its BookOrbit button go, and a book on the device has a Book Page button in their place. Nothing changes otherwise, or without OrbitShelf.
+
 ## 1.0.37 (2026-11-16)
 
 - History view: a book hidden from the reading history in SimpleUI 3.1.0 (its "hide from history") isn't listed either.

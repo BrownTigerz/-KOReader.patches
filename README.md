@@ -21,8 +21,8 @@ All patches work independently and together. If one fails to attach (for example
 | Patch | File | Requires | Version |
 |---|---|---|---|
 | [SimpleUI Tweaks](#simpleui-tweaks) | `2-simpleui-tweaks.lua` | simpleui.koplugin | 2.16.6 |
-| [SimpleUI Side Panel](#simpleui-side-panel) | `2-simpleui-sidepanel.lua` | simpleui.koplugin | 1.0.37 |
-| [Reading Log Tweaks](#reading-log-tweaks) | `2-readinglog-tweaks.lua` | [readinglog.koplugin](https://github.com/stevenzamora1/reading-log) 1.4+ | 2.9.9 |
+| [SimpleUI Side Panel](#simpleui-side-panel) | `2-simpleui-sidepanel.lua` | simpleui.koplugin | 1.0.40 |
+| [Reading Log Tweaks](#reading-log-tweaks) | `2-readinglog-tweaks.lua` | [readinglog.koplugin](https://github.com/stevenzamora1/reading-log) 1.4+ | 2.10.1 |
 | [Critter phrases](#simpleui-tweaks) | `critter-phrases.lua` | SimpleUI Tweaks, Reading Log Tweaks, Quick Shelf | 1.2.0 |
 | [Add-ons menu](#add-ons-menu) | `2-tweaks-menu.lua` | none | 1.2.0 |
 | [Patch Backup & Restore](#patch-backup--restore) | `2-backup-patches.lua` | zip-capable KOReader build (2024+) | 3.2.1 |
@@ -33,8 +33,8 @@ All patches work independently and together. If one fails to attach (for example
 | [ReadMastery Quests](#readmastery-quests) | `2-ReadMastery-quests.lua` | ReadMastery (Notify optional) | 1.0.6 |
 | [Kobo Style Sleep Screen Banner](#kobo-style-sleep-screen-banner) | `2-kobo-style-sleepscreen-banner.lua` | none | 1.2.2 |
 | [Track Reading Location](#track-reading-location) | `2-track-reading-location.lua` | none | 1.9.6 |
-| [Shortcuts Toolbar Icon Tweaks](#shortcuts-toolbar-icon-tweaks) | `2-shortcutstoolbar-icon-tweaks.lua` | shortcutstoolbar.koplugin | 1.17.2 |
-| [Shortcuts Toolbar Quick Shelf](#shortcuts-toolbar-quick-shelf) | `2-shortcutstoolbar-quick-shelf.lua` | shortcutstoolbar.koplugin | 1.6.2 |
+| [Shortcuts Toolbar Icon Tweaks](#shortcuts-toolbar-icon-tweaks) | `2-shortcutstoolbar-icon-tweaks.lua` | shortcutstoolbar.koplugin | 1.17.3 |
+| [Shortcuts Toolbar Quick Shelf](#shortcuts-toolbar-quick-shelf) | `2-shortcutstoolbar-quick-shelf.lua` | shortcutstoolbar.koplugin | 1.6.5 |
 | [X-Ray Direct Lookup](#x-ray-direct-lookup) | ~~`2-xray-direct-lookup.lua`~~ | xray.koplugin | discontinued |
 | [Reading Insights Tweaks](#reading-insights-tweaks) | `2-readinginsights-tweaks.lua` | readinginsights.koplugin + CoverBrowser | 2.1.1 |
 | [QuickMenu Toggle State](#quickmenu-toggle-state) | `2-quickmenu-toggle-state.lua` | none | 1.0.5 |
@@ -137,6 +137,8 @@ The header shows the view's whole name: a long one ("Book Club Anthology", "Book
 **Covers for books not on the device** (1.0.30): a BookOrbit book you haven't downloaded shows its cover from BookOrbit's own cover cache (`koreader/cache/bookorbit/`, filled whenever BookOrbit shows a cover). One that isn't cached yet is fetched in the background with Wi-Fi on (a few at a time, into the same folder, so BookOrbit gets it too) and appears in place; offline it keeps the plain placeholder.
 
 Its saved BookOrbit lists are shared with Reading Log Tweaks (1.0.18+), so BookOrbit collections can be picked there too.
+
+**With OrbitShelf** (1.0.38–1.0.40): holding a book opens OrbitShelf's Book Page (the book on the device, else the BookOrbit book), and the tap window has a **Book Page** button. With OrbitShelf's **Use BookOrbit** off, the panel is this device's only: BookOrbit's lists and button go, a BookOrbit view shows To Be Read (Newly Added shows this device's Newly Added) until it's on again, and your view stays saved. Nothing changes without OrbitShelf.
 
 ## Add-ons menu
 
@@ -426,7 +428,7 @@ Adds **Shortcuts toolbar → Icon tweaks** for the shortcutstoolbar plugin. Work
 - **Menu Toggle and Bluetooth indicators:** a custom shortcut set to a menu action follows that item's own checkmark, and Bluetooth follows the Kobo plugin's Bluetooth state.
 - **Live network state:** the Wi-Fi icon and any Wi-Fi/SSH/Calibre indicator follow the real state, including background connects, failures, cancels, auto-disconnect and sleep.
 - **Toolbar stays open** after tapping custom SSH, Wi-Fi, Calibre or Night Mode shortcuts, so you see the icon change. Other actions still close it.
-- **Hold actions:** hold the built-in Wi-Fi button for the network list (Network Tweaks' picker when installed); hold the built-in Restart or Search button for Restart / Exit KOReader / Reboot / Power off; hold a custom SSH shortcut for Bluetooth from the Kobo plugin (turn it on or off, scan, paired devices); hold a custom Calibre shortcut to open BookOrbit directly; hold a custom Bookshelf shortcut to open BookOrbit directly. Both close the top menu first, so it isn't left open when you leave BookOrbit (1.17.1). Tap does what it always did, unless flipped. Each hold action is its own group in Icon Tweaks → Hold Actions, with its own on/off and its own Flip Tap And Hold (tap runs the hold action, hold runs the button's normal tap). Off gives the plugin's own hold back; for a shortcut, that's its edit dialog.
+- **Hold actions:** hold the built-in Wi-Fi button for the network list (Network Tweaks' picker when installed); hold the built-in Restart or Search button for Restart / Exit KOReader / Reboot / Power off; hold a custom SSH shortcut for Bluetooth from the Kobo plugin (turn it on or off, scan, paired devices); hold a custom Calibre shortcut to open BookOrbit directly; hold a custom Bookshelf shortcut to open BookOrbit directly. Both close the top menu first, so it isn't left open when you leave BookOrbit (1.17.1). With OrbitShelf's **Use BookOrbit** off, those two holds do the shortcut's own hold (its edit dialog), as without BookOrbit (1.17.3). Tap does what it always did, unless flipped. Each hold action is its own group in Icon Tweaks → Hold Actions, with its own on/off and its own Flip Tap And Hold (tap runs the hold action, hold runs the button's normal tap). Off gives the plugin's own hold back; for a shortcut, that's its edit dialog.
 - **Bluetooth notes:** the Kobo plugin's Bluetooth messages (scanning, on / off, failed to connect) show in Network Tweaks' note style (Banner / Minimal), like its Wi-Fi notes. With Normal, or without Network Tweaks, they stay as they are.
 - **The menu (1.17.2):** Icon Tweaks has Global Colour, **Icons** (each icon's own settings; a ● marks one you've changed), Hold Actions and Reset All Icon Tweaks. It sits before the plugin's Reset settings, which stays last.
 - **Sleep:** an open reader or library top menu closes when the device goes to sleep, so you wake to the page, not the menu.
@@ -445,6 +447,7 @@ For the shortcutstoolbar plugin (reader menu only). Swipe left or right on the t
 - **Shows:** Books In Progress (started and not finished, most recent first — the open book left out, and books you hid from history in SimpleUI 3.1; progress under each cover) or the To Be Read collection. Switch it in Shortcuts toolbar → Quick Shelf → Shows.
 - Covers come from thumbnails SimpleUI or CoverBrowser already keeps. A book is never opened to pull its cover. A book with no saved thumbnail gets a title tile.
 - **Cost:** nothing until you swipe (or, with Opens On set to Quick Shelf, until you open the menu). The strip builds once per menu open and is reused after that. Covers are kept already sized between menu opens, up to 10. A swipe redraws only the top row. No timers. Works alongside Shortcuts Toolbar Icon Tweaks.
+- **With OrbitShelf** (1.6.3–1.6.5): holding a book in the strip or on the book panel opens OrbitShelf's Book Page (or its Reading Stats: **Book Panel › Hold A Book Opens**, 1.6.5); with its **Use BookOrbit** off, Tap Opens BookOrbit "This Book" opens the Book Page instead. Nothing changes without OrbitShelf.
 - **Book Panel** (Shortcuts toolbar → Book Panel, off by default): **Tap Opens BookOrbit "This Book"** makes a tap on the book panel open BookOrbit's This book sheet (sync status, Sync now, progress) instead of KOReader's book details. **Hold Opens Book Details** (on by default) keeps the details a long-press away. Without BookOrbit, a tap does what it always did.
 - **Critter Remarks** (Shortcuts toolbar → Critter Remarks, all off by default). It's the critter your home screen shows (SimpleUI Tweaks' Critter Mix when you've ticked two or more, else the one picked in SimpleUI), in its own voice about half the time when it has lines (Donny, Blu, Donny & Blu):
   - **While Reading:** a speech bubble in the book panel's free strip under the title, author and page line, about where you are in this book: pages and time left (at your usual pace), the chapter ending, how fast you're going this sitting against your usual ("Wow, you're flying!" / "Slow going today."), long and late sessions, a quarter / halfway / home stretch, the finish, and sweet little remarks any time ("I like reading with you."). It picks what fits right now and never the same thing twice in a row. Sized to the strip, so it never covers the text. Tap the critter for another remark.
@@ -459,9 +462,11 @@ For the shortcutstoolbar plugin (reader menu only). Swipe left or right on the t
 
 ## Reading Log Tweaks
 
-**File:** `2-readinglog-tweaks.lua` · **Requires:** [stevenzamora1's Reading Log](https://github.com/stevenzamora1/reading-log) 1.4+ (`readinglog.koplugin`) with Simple UI · **Version:** 2.9.9
+**File:** `2-readinglog-tweaks.lua` · **Requires:** [stevenzamora1's Reading Log](https://github.com/stevenzamora1/reading-log) 1.4+ (`readinglog.koplugin`) with Simple UI · **Version:** 2.10.1
 
 Extras for Steven's Reading Log on Simple UI. It hooks his plugin from the outside and doesn't change its files; his Bookshelf cards aren't touched.
+
+**With OrbitShelf** (2.10.0–2.10.1): **Hold A Cover** has **Book Page** first in its quick menu. With OrbitShelf's **Use BookOrbit** off, Book Tap Opens: BookOrbit opens the Book Page and every card uses this device's books. Nothing changes without OrbitShelf.
 
 Settings: long-press the Dashboard → **Reading Log Tweaks**, or **Tools → Add-ons → Stats & Progress → Reading Log** (with the Add-ons menu). Everything is saved in Reading Log's own settings file (keys starting `rlt_` and `critter_`; 2.0.2 moves older `tk_` settings over once).
 

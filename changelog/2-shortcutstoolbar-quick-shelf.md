@@ -2,6 +2,18 @@
 
 `2-shortcutstoolbar-quick-shelf.lua`, newest first. Everything before 1.6.2 was moved here unchanged from the patch file on Nov 17, 2026 (the file kept no dates).
 
+## 1.6.5 (2026-11-28)
+
+- Book Panel › Hold A Book Opens (with OrbitShelf 2.2.14 or newer): Book Page (as before) or Reading Stats. A book with no stats yet opens its Book Page.
+
+## 1.6.4 (2026-11-27)
+
+- A hold on a book in the strip, or on the book panel, opens OrbitShelf's Book Page when OrbitShelf is installed.
+
+## 1.6.3 (2026-11-27)
+
+- With OrbitShelf 2.2.7 or newer and its Use BookOrbit switch off (or BookOrbit not installed), Tap Opens BookOrbit "This Book" opens the book's Book Page instead. Nothing changes otherwise.
+
 ## 1.6.2 (2026-11-17)
 
 - Books In Progress leaves out books you hid from the reading history in SimpleUI 3.1 (they still showed on the strip). Nothing changes without SimpleUI 3.1, or when nothing is hidden.

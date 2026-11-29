@@ -1,7 +1,7 @@
 --[[
 Shortcuts Toolbar – Quick Shelf (userpatch)
 ===========================================
-Version: 1.6.2
+Version: 1.6.5
 For xusoo/shortcutstoolbar.koplugin
 
 In the reader's Shortcuts toolbar, swipe left or right on the top row (the
@@ -68,7 +68,7 @@ local userpatch = require("userpatch")
 local _ = require("gettext")
 local Screen = Device.screen
 
-local PATCH_VERSION = "1.6.2"
+local PATCH_VERSION = "1.6.5"
 local SETTINGS_KEY = "shortcutstoolbar_quick_shelf"
 local OLD_SETTINGS_KEY = "shortcutstoolbar_recent_books" -- before 1.2.0
 local MAX_BOOKS = 5
@@ -436,6 +436,24 @@ local function progressText(fp)
     return _("Not started")
 end
 
+-- 1.6.4 (TK): a hold opens OrbitShelf's Book Page when it's installed (any Use BookOrbit
+-- state). False without OrbitShelf (or when it can't show that book).
+local function holdBookPage(fp)
+    local O = package.loaded["orbitshelf_core"]
+    local HS = type(O) == "table" and O.HomeScreens
+    if type(HS) ~= "table" or type(HS.openPage) ~= "function" or type(fp) ~= "string" then return false end
+    -- 1.6.5 (TK): Book Panel › Hold A Book Opens: Reading Stats (the Book Page if it has none)
+    if opt("hold_opens", "bookpage") == "stats" then
+        local okB, BP = pcall(require, "orbitshelf_bookpage")
+        if okB and type(BP) == "table" and type(BP.statsForPath) == "function" then
+            local okS, shown = pcall(BP.statsForPath, fp, "stats", nil, nil, true)
+            if okS and shown then return true end
+        end
+    end
+    local ok, shown = pcall(HS.openPage, fp)
+    return ok and shown and true or false
+end
+
 local function openBook(fp)
     UIManager:nextTick(function()
         local ok, ReaderUI = pcall(require, "apps/reader/readerui")
@@ -519,8 +537,10 @@ local function buildStrip(w, h, split)
         }
         tile.ges_events = {
             TapBook = { GestureRange:new{ ges = "tap", range = function() return tile.dimen end } },
+            HoldBook = { GestureRange:new{ ges = "hold", range = function() return tile.dimen end } },
         }
         function tile:onTapBook() openBook(fp) return true end
+        function tile:onHoldBook() return holdBookPage(fp) end
         row[#row + 1] = tile
         if i < count then row[#row + 1] = HorizontalSpan:new{ width = gap } end
     end
@@ -1592,9 +1612,25 @@ showBookDetails = function()
     UIManager:broadcastEvent(Event:new("ShowBookStatus"))
 end
 
+-- 1.6.3: OrbitShelf 2.2.7+ with Use BookOrbit off (or no BookOrbit): the book's
+-- Book Page instead. nil when OrbitShelf isn't there or BookOrbit is on.
+local function orbitShelfPage()
+    local O = package.loaded["orbitshelf_core"]
+    if type(O) ~= "table" or type(O.boActive) ~= "function" or O.boActive() then return nil end
+    local HS = O.HomeScreens
+    if type(HS) ~= "table" or type(HS.openPage) ~= "function" then return nil end
+    local RUI = package.loaded["apps/reader/readerui"]
+    local ui = type(RUI) == "table" and RUI.instance
+    local path = type(ui) == "table" and type(ui.document) == "table" and ui.document.file
+    if not path then return nil end
+    local ok, shown = pcall(HS.openPage, path)
+    return ok and shown or nil
+end
+
 -- BookOrbit's This book sheet (it asks you to sign in when you're not).
 -- Returns false when BookOrbit isn't installed, so the tap falls back.
 openThisBook = function()
+    if orbitShelfPage() then return true end
     local bo = bookOrbit()
     if bo then
         if type(bo.onBookOrbitThisBook) == "function" then
@@ -1657,6 +1693,11 @@ local function wireTaps(panel)
     end
     panel.ges_events.HoldBookPanel = { GestureRange:new{ ges = "hold", range = function() return panel.dimen end } }
     function panel:onHoldBookPanel()
+        -- 1.6.4 (TK): the open book's Book Page when OrbitShelf is installed
+        local RUI = package.loaded["apps/reader/readerui"]
+        local ui = type(RUI) == "table" and RUI.instance
+        local path = type(ui) == "table" and type(ui.document) == "table" and ui.document.file
+        if path and holdBookPage(path) then return true end
         if not opt("tap_bookorbit", false) then return false end
         if opt("hold_details", true) then
             showBookDetails()
@@ -1837,7 +1878,28 @@ end
 
 -- Book Panel: what a tap and a hold on the toolbar's book panel open.
 local function tapItems()
-    return {
+    -- 1.6.5 (TK): with OrbitShelf (2.2.14+), what holding a book opens
+    local T = require("ffi/util").template
+    local hold_item
+    local O = package.loaded["orbitshelf_core"]
+    if type(O) == "table" and type(O.HomeScreens) == "table" then
+        local function pick(v, label)
+            return {
+                text = label,
+                radio = true,
+                checked_func = function() return opt("hold_opens", "bookpage") == v end,
+                callback = function() setOpt("hold_opens", v) end,
+            }
+        end
+        hold_item = {
+            text_func = function()
+                return T(_("Hold A Book Opens: %1"), opt("hold_opens", "bookpage") == "stats" and _("Reading Stats") or _("Book Page"))
+            end,
+            help_text = _("Holding a book in the strip or on the book panel opens OrbitShelf's Book Page (as before) or its Reading Stats. A book with no stats yet opens its Book Page."),
+            sub_item_table = { pick("bookpage", _("Book Page")), pick("stats", _("Reading Stats")) },
+        }
+    end
+    local rows = {
         {
             text = _("Tap Opens BookOrbit \"This Book\""),
             help_text = _("Tap the book panel to open BookOrbit's This book sheet: whether this book is synced, Sync now, and its BookOrbit progress. Without BookOrbit installed the tap shows the book details as before."),
@@ -1852,6 +1914,8 @@ local function tapItems()
             callback = function() setOpt("hold_details", not opt("hold_details", true)) end,
         },
     }
+    if hold_item then rows[#rows + 1] = hold_item end
+    return rows
 end
 
 -- Where this patch's rows go in the Shortcuts toolbar menu: before Icon
