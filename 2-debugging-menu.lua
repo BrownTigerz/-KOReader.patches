@@ -1,46 +1,31 @@
 --[[
 2-debugging-menu.lua
-Version 1.5.0
+Version 1.6.0
 
 Adds Add-ons > Debugging (library only) to switch your diagnostic patches on
 and off, and to tidy up their logs. Your diagnostic patches are never edited.
 
+  • 1.6.0: with OrbitShelf 2.2.17+ the menu opens in OrbitShelf's settings
+    window; without it, KOReader's menu with the same groups: Diagnostics,
+    Logging, Logs, Test Mode (when its patch is there) and Help. Every group
+    starts with Turn Off All Debug and, while changes wait, Restart Now.
   • Turn Off All Debug: every diagnostic off (from the next restart), plus
-    the debug switches inside patches and plugins: OrbitShelf's
-    Diagnostics, and any patch that lists its
-    own in package.loaded.debug_switches (debug switch contract v1:
-    [id] = { label, is_on(), off() }). Those go off at once. With the Test
-    Mode patch on, it asks first whether to switch that off too.
-  • Test Mode (2-zz-test-mode.lua), when it's there, gets its own switch in
-    a section at the bottom, moved like a diagnostic. Not part of All on/off;
-    Turn Off All Debug asks about it. While that patch is running (1.0.2+),
-    its menu sits at the top of this one.
-  • One toggle for all diagnostics, plus one checkbox per diagnostic.
-  • All diagnostics write to one shared log: koreader/diagnostics.log.
-    Each line is tagged with the diagnostic's short name, so a full test
-    run reads as a single chronological file. The menu shows its size once.
-  • Switching moves the file: on = in patches/, off = in patches/debug/.
-    KOReader only loads patches sitting directly in patches/, so an off
-    diagnostic doesn't load and costs nothing, and the folder stays tidy.
-    Changes apply after a restart (asked once). Old-style ".lua.disabled"
-    diagnostics in patches/ are moved into debug/ the first time.
-  • Combine Logs: writes the shared diagnostics log once, plus the end
-    of crash.log, into one file: koreader/debug-all.log.
-  • Delete All Logs: removes every .log file except version.log and
-    crash.log, plus the diagnostics' stamp/state files (this also
-    restarts their time windows), plus orphaned .state files left
-    behind by removed patches. Asks first. Clearing crash.log stays
-    a separate option below.
-  • Hold a diagnostic: filter its lines out of the shared log, or delete
-    its log lines and the patch itself.
-  • Logging Time / Stop After (debug timing contract v1): how long each
-    diagnostic logs after a start, and how many days after its first run it
-    stops for good, for all of them at once or (hold one) one by one; Each
-    Its Own keeps a diagnostic's own times. They apply from the next start.
-    End Logging Now stops every diagnostic's log at once (until the next
-    start); Restart Timers starts their time windows again, logs kept.
-  • Crash.log: shows its size, "Clear Crash.log" empties it (asks first).
-    version.log (KOReader's update history) is never touched.
+    the debug switches inside patches and plugins (debug switch contract
+    v1: package.loaded.debug_switches[id] = { label, is_on(), off() }).
+    Those go off at once. With the Test Mode patch on, it asks first.
+  • Diagnostics: All Diagnostics, and a switch per diagnostic. Switching
+    moves the file: on = in patches/, off = in patches/debug/, so an off
+    diagnostic isn't loaded. Tap a diagnostic's name for its own page: its
+    times (Follow All / Its Own / a time), End Its Logging Now, Clear Its
+    Log, Uninstall This Diagnostic.
+  • Logging (debug timing contract v1): Logging Time, Stop After, End
+    Logging Now, Restart Timers.
+  • Logs: every diagnostic writes to koreader/diagnostics.log. Combine Logs
+    writes it plus the end of crash.log to koreader/debug-all.log. Clear
+    Crash.log; Delete All Logs (everything but version.log, plus OrbitShelf's
+    settings/orbitshelf/logs/). Both ask first.
+  • Test Mode (2-zz-test-mode.lua): its patch switch and, while it runs, its
+    own rows. Switching the patch off waits for its Put Back picker.
 
 Diagnostics are found automatically: any patch with "diagnostic" or
 "buildtime" in its name. On the very first start, all of them are switched
@@ -49,81 +34,7 @@ off (from the next restart); logs are left alone.
 Without the Add-ons patch (2-tweaks-menu.lua), or when Debugging is hidden
 there, it shows up as Tools > Debugging instead.
 
-Changelog
-1.5.0  Logging Time and Stop After for all diagnostics (Each Its Own, or
-       5 / 15 / 30 / 60 / 120 min; 1 / 3 / 7 days), and per diagnostic
-       (hold it: Follow All, Its Own, or a time). Each diagnostic row shows
-       its times. End Logging Now stops their logging straight away (also
-       one by one, and Turn Off All Debug does it too); Restart Timers
-       starts their windows again without deleting logs. The diagnostics
-       read the times at start (debug timing contract v1, diagnostics
-       updated with it); nothing set = their own times, as before.
-       Lighter start: it only lists the patch folders at start (each
-       diagnostic file is read when the menu opens, not at every start).
-1.4.5  Pill Colour Trace is no longer a switch here: BookOrbit Tweaks 2.15.18
-       moved it into the BookOrbit diagnostic, which Turn Off All Debug
-       already switches off. A Pill Colour Trace setting left saved by an
-       older BookOrbit Tweaks no longer counts as "on".
-1.4.4  Test Mode's menu (on/off, Reset Test Books) sits at the top while
-       the Test Mode patch is running (Test Mode 1.0.2 moves it here from
-       Add-ons); not there when the patch is off. Turn Off All Debug always
-       asks to restart when it switched a patch off (it said "restart to
-       apply" after the first time), and after the Test Mode question closes.
-1.4.3  Test Mode is now a patch switch like the diagnostics, in its own
-       section at the bottom: the checkbox moves 2-zz-test-mode.lua between
-       patches/ and patches/debug/ (applies after a restart). Its own menu
-       is no longer copied in here (1.4.1). Turn Off All Debug with that
-       patch on asks whether to switch it off too; yes also turns Test Mode
-       itself off first (its Reset Test Books question comes up).
-1.4.2  Turn Off All Debug with Test Mode on asks first: Turn Off Test Mode
-       Too (everything off; Test Mode then offers to reset its books) or
-       Keep Test Mode (debug off, Test Mode stays on). Test Mode off: no
-       question. The item says when Test Mode is on.
-1.4.1  Test Mode (2-zz-test-mode.lua) shows in its own section at the bottom,
-       the same menu as in Add-ons. Turn Off All Debug leaves it alone.
-1.4.0  Turn Off All Debug at the top: switches every diagnostic off and
-       the debug switches inside patches and plugins (Pill Colour Trace,
-       OrbitShelf Diagnostics, and any patch that registers one). Shows
-       how many are on; one note says what went off.
-1.3.6  Wording only, no behavior change: "Combine Logs" (was "Combine
-       Crash And Diagnostics Log For Review"), "No diagnostics found"
-       (was "No Diagnostics Found In Patches/"), and plainer
-       notifications ("Diagnostics change on restart", "has only
-       crash.log", "log and state files", "switched off on next
-       restart").
-1.3.5  1.3.4 only reached Delete Log on one diagnostic: Delete All Logs
-       gathers its own list and still skipped those files (the log after
-       Delete All Logs showed none of them deleted). It now takes every
-       file each diagnostic owns, the same list Delete Log uses.
-1.3.4  Delete All Logs (and Delete Log on one diagnostic) now also take the
-       files a diagnostic names after itself, not only after its log:
-       sleepscreen-banner-diagnostics.log.firstload, tweaks-menu-
-       diagnostics.stamp, readmastery-diagnostics-meta.lua. Since those
-       diagnostics moved to the shared log, nothing pointed at them, so
-       they were left behind and their time windows never restarted (the
-       Sleep Screen Banner diagnostic stayed expired after Delete All Logs).
-1.3.3  Menu items use title case (first letter of every word capitalized).
-1.3.2  Combine moved to the very bottom of the menu and renamed to
-       "Combine Crash And Diagnostics Log For Review" so its purpose
-       is obvious.
-1.3.1  Delete all logs now removes every .log except version.log and
-       crash.log, plus state files (including orphaned .state files
-       from removed patches); Clear crash.log stays separate.
-1.3.0  Shared log contract v1: diagnostics write tagged lines to one
-       shared koreader/diagnostics.log instead of individual files. The
-       menu shows the shared log once, Combine includes it once, hold ->
-       Delete log filters one diagnostic's lines out by tag. State files
-       still found per diagnostic so Delete all logs restarts time windows.
-1.2.3  "All on" / "All off" merged into a single toggle (any off -> all
-       on, all on -> all off).
-1.2.2  Status notes go through the shared notification contract v1
-       (Network Tweaks / ReadMastery style when installed, stock popup
-       otherwise). Menus and dialogs untouched.
-1.2.1  Combine logs scans the patch list once (was twice). Header version
-       corrected (was stale at 1.0.0).
-1.2.0  Hold a diagnostic to delete its log, or its log and patch.
-1.1.0  Off diagnostics live in patches/debug/ instead of being renamed.
-1.0.0  First version.
+Changelog: changelog/2-debugging-menu.md
 ]]
 
 local DataStorage = require("datastorage")
@@ -131,7 +42,7 @@ local UIManager = require("ui/uimanager")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 
-local VERSION = "1.5.0"
+local VERSION = "1.6.0"
 local DATA = DataStorage:getDataDir()
 local PATCHES = DATA .. "/patches"
 local OFF_DIR = PATCHES .. "/debug"
@@ -442,21 +353,31 @@ local function filesOf(d)
 end
 
 -- Remove one diagnostic's lines from the shared log, matched by "[tag]".
--- The tag is the diagnostic's filename stem (see stemOf).
+-- 1.6.0 (TK): from diagnostics.log.old too (older lines roll over there)
 local function deleteTagLines(tag)
-    local f = io.open(SHARED_LOG, "r")
-    if not f then return 0 end
-    local src = f:read("*a") or ""
-    f:close()
     local marker = "[" .. tag .. "]"
-    local kept, dropped = {}, 0
-    for line in (src .. "\n"):gmatch("([^\n]*)\n") do
-        if line:find(marker, 1, true) then dropped = dropped + 1
-        else kept[#kept + 1] = line end
-    end
-    if dropped > 0 then
-        local out = io.open(SHARED_LOG, "w")
-        if out then out:write(table.concat(kept, "\n")) out:close() end
+    local dropped = 0
+    for _i, path in ipairs({ SHARED_LOG, SHARED_LOG .. ".old" }) do
+        local f = io.open(path, "r")
+        if f then
+            local src = f:read("*a") or ""
+            f:close()
+            local kept, n = {}, 0
+            for line in (src .. "\n"):gmatch("([^\n]*)\n") do
+                if line:find(marker, 1, true) then n = n + 1
+                else kept[#kept + 1] = line end
+            end
+            if n > 0 then
+                local out = io.open(path, "w")
+                if out then
+                    -- the file ends on a newline, so the next line written starts its own
+                    while #kept > 0 and kept[#kept] == "" do kept[#kept] = nil end
+                    out:write(table.concat(kept, "\n"), #kept > 0 and "\n" or "")
+                    out:close()
+                    dropped = dropped + n
+                end
+            end
+        end
     end
     return dropped
 end
@@ -663,6 +584,18 @@ local function allLeftovers()
             end
         end)
     end
+    -- 1.5.1 (TK): OrbitShelf's own logs folder (2.2.17+)
+    pcall(function()
+        local dir = SETTINGS_DIR .. "/orbitshelf/logs"
+        if lfs.attributes(dir, "mode") ~= "directory" then return end
+        for entry in lfs.dir(dir) do
+            local low = entry:lower()
+            if (low:sub(-4) == ".log" or low:sub(-8) == ".log.old" or low:sub(-6) == ".state")
+               and lfs.attributes(dir .. "/" .. entry, "mode") == "file" then
+                add(dir .. "/" .. entry)
+            end
+        end
+    end)
     for _i, d in ipairs(diags) do
         for _j, n in ipairs(d.states or {}) do
             for _k, dir in ipairs({ DATA, SETTINGS_DIR }) do
@@ -701,16 +634,25 @@ local function allLeftovers()
     return files
 end
 
+-- 1.5.1 (TK): everything: the logs and state files, OrbitShelf's logs, and crash.log
+-- emptied (in place: KOReader keeps writing to it); only version.log stays
 local function deleteAll()
     local files = allLeftovers()
-    if #files == 0 then notify("Debugging: no logs to delete") return end
-    confirm(string.format("Delete %d log and state file%s?\n\nOnly version.log and crash.log are kept.",
+    local crash_size = fileSize(CRASH) or 0
+    if #files == 0 and crash_size == 0 then notify("Debugging: no logs to delete") return end
+    confirm(string.format("Delete %d log and state file%s and empty crash.log?\n\nOnly version.log is kept.",
         #files, #files == 1 and "" or "s"), "Delete", function()
         local n = 0
         for _i, p in ipairs(files) do
             if os.remove(p) then n = n + 1 end
         end
-        notify(string.format("Debugging: deleted %d file%s", n, n == 1 and "" or "s"))
+        local emptied = false
+        if crash_size > 0 then
+            local f = io.open(CRASH, "w")
+            if f then f:close() emptied = true end
+        end
+        notify(string.format("Debugging: deleted %d file%s%s", n, n == 1 and "" or "s",
+            emptied and ", crash.log emptied" or ""))
     end)
 end
 
@@ -747,59 +689,6 @@ local function patchCopies(base)
     return out
 end
 
--- Logging Time / Stop After: for all diagnostics (stem nil) or one. The current
--- choice has a dot.
-local function timingChoices(stem, key, name, on_done)
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local dlg
-    local t = dtRead()
-    local fmt = key == "window_min" and fmtMinutes or fmtDays
-    local list = key == "window_min" and WINDOW_CHOICES or EXPIRE_CHOICES
-    local cur
-    if stem then cur = t.per[stem] and t.per[stem][key] else cur = t.all[key] end
-    local function set(v)
-        local t2 = dtRead()
-        if stem then
-            t2.per[stem] = t2.per[stem] or {}
-            t2.per[stem][key] = v
-        else
-            t2.all[key] = v
-        end
-        dtSave(t2)
-        UIManager:close(dlg)
-        if on_done then on_done() end
-    end
-    local function mark(text, on) return (on and "• " or "") .. text end
-    local rows = {}
-    if stem then
-        local def = DT_DEFAULTS[stem] or {}
-        local own = key == "window_min" and def.window or def.expire
-        local all_v = tonumber(t.all[key])
-        rows[#rows + 1] = {{ text = mark("Follow All (" .. (all_v and titlecase(fmt(all_v)) or "Its Own") .. ")", cur == nil),
-            callback = function() set(nil) end }}
-        rows[#rows + 1] = {{ text = mark("Its Own (" .. (own and titlecase(fmt(own)) or "?") .. ")", cur == "own"),
-            callback = function() set("own") end }}
-    else
-        rows[#rows + 1] = {{ text = mark("Each Its Own", cur == nil), callback = function() set(nil) end }}
-    end
-    local row = {}
-    for _i, v in ipairs(list) do
-        row[#row + 1] = { text = mark(titlecase(fmt(v)), tonumber(cur) == v), callback = function() set(v) end }
-        if #row == 3 then
-            rows[#rows + 1] = row
-            row = {}
-        end
-    end
-    if #row > 0 then rows[#rows + 1] = row end
-    rows[#rows + 1] = {{ text = "Cancel", callback = function() UIManager:close(dlg) end }}
-    dlg = ButtonDialog:new{
-        title = (key == "window_min" and "Logging Time" or "Stop After") .. (name and (": " .. name) or " (All)"),
-        title_align = "center",
-        buttons = rows,
-    }
-    UIManager:show(dlg)
-end
-
 -- Restart Timers: every diagnostic's stamp / state files (not its logs), so each
 -- starts a fresh window and a fresh stop-after count at the next start
 local function timerFiles()
@@ -832,71 +721,6 @@ local function restartTimers()
         notify(string.format("Debugging: %d timer%s restarted", n, n == 1 and "" or "s"))
         changed(true)
     end)
-end
-
-local function holdMenu(d, tm)
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local dlg
-    local running = loaded[d.base] == true
-    local rows = {}
-    if readsTiming(d.base, d.path) then
-        local function done() refresh(tm) changed() end
-        if (DT_DEFAULTS[d.stem] or {}).window then
-            rows[#rows + 1] = {{ text = "Logging Time…", callback = function()
-                UIManager:close(dlg)
-                timingChoices(d.stem, "window_min", d.name, done)
-            end }}
-        end
-        rows[#rows + 1] = {{ text = "Stop After…", callback = function()
-            UIManager:close(dlg)
-            timingChoices(d.stem, "expire_days", d.name, done)
-        end }}
-        if running and not dtEnded(d.stem) then
-            rows[#rows + 1] = {{ text = "End Logging Now", callback = function()
-                UIManager:close(dlg)
-                dtEnd(d.stem)
-                notify("Debugging: " .. d.name .. " stopped logging (until the next start)")
-                refresh(tm)
-            end }}
-        end
-    end
-    for _i, r in ipairs({
-            {{ text = "Delete Log", callback = function()
-                UIManager:close(dlg)
-                local files = filesOf(d)
-                local n = deleteFiles(files)
-                -- with the shared log, filter this diagnostic's tagged lines out
-                local dropped = isShared(d) and deleteTagLines(d.stem) or 0
-                if n == 0 and dropped == 0 then
-                    notify("Debugging: " .. d.name .. " has no log") return
-                end
-                notify(string.format("Debugging: %s log cleared (%d file%s%s)", d.name,
-                    n, n == 1 and "" or "s",
-                    dropped > 0 and (", " .. dropped .. " lines") or ""))
-                refresh(tm)
-            end }},
-            {{ text = "Delete Log And Patch", callback = function()
-                UIManager:close(dlg)
-                confirm(string.format("Delete %s and its log?\n\n%s", d.name,
-                    d.base .. ".lua"), "Delete", function()
-                    local files = filesOf(d)
-                    for _i, p in ipairs(patchCopies(d.base)) do files[#files + 1] = p end
-                    local n = deleteFiles(files)
-                    if isShared(d) then deleteTagLines(d.stem) end
-                    notify(string.format("Debugging: %s deleted (%d file%s)", d.name, n, n == 1 and "" or "s"))
-                    refresh(tm)
-                    -- it keeps running (and may write a new log) until restart
-                    if running then changed() end
-                end)
-            end }},
-            {{ text = "Cancel", callback = function() UIManager:close(dlg) end }},
-        }) do rows[#rows + 1] = r end
-    dlg = ButtonDialog:new{
-        title = d.name,
-        title_align = "center",
-        buttons = rows,
-    }
-    UIManager:show(dlg)
 end
 
 -- ---------------------------------------------------------------------------
@@ -934,6 +758,19 @@ local function debugSwitches()
                 list[#list + 1] = { id = id, label = tostring(sw.label or id), is_on = sw.is_on, off = sw.off }
                 seen[id] = true
             end
+        end
+    end
+    -- 1.5.1 (TK): OrbitShelf's Translation Diagnostics goes off with the rest
+    if not seen.orbitshelf_translation then
+        local O = package.loaded["orbitshelf_core"]
+        if type(O) == "table" and type(O.cfg) == "table" then
+            list[#list + 1] = { id = "orbitshelf_translation", label = "OrbitShelf Translation Diagnostics",
+                is_on = function() return O.cfg.lang_diag == true end,
+                off = function()
+                    O.cfg.lang_diag, O.cfg.lang_diag_since = false, false
+                    if type(O.saveConfig) == "function" then O.saveConfig() end
+                    if type(O.i18n) == "table" and type(O.i18n.setDiag) == "function" then pcall(O.i18n.setDiag, false) end
+                end }
         end
     end
     if not seen.orbitshelf_diagnostics then
@@ -1028,78 +865,331 @@ local function testModeOff()
     end
 end
 
--- off: Test Mode itself first (when on), then the patch
-local function setTestPatch(on)
+-- off: Test Mode itself first (when on), then the patch. after(moved), when given, is
+-- called once it's done. 1.5.1: with Test Mode 1.0.3+ (package.loaded.test_mode_off) the
+-- patch goes off only after its Put Back picker has been answered (✕: it stays on)
+local function setTestPatch(on, after)
     local d = testPatch()
-    if not d or d.on == on then return false end
+    local function report(moved)
+        if after then after(moved) end
+        return moved
+    end
+    if not d or d.on == on then return report(false) end
+    local tm_off = package.loaded.test_mode_off
+    if not on and type(tm_off) == "function" then
+        local okT = pcall(tm_off, function(ok)
+            if ok then
+                report(setOn(d, false))
+            else
+                logger.info("debugging menu: Test Mode patch left on (Put Back not answered)")
+                report(false)
+            end
+        end)
+        if okT then return nil end
+    end
     if not on and testModeActive() then testModeOff() end
-    return setOn(d, on)
+    return report(setOn(d, on))
 end
 
-local function buildItems()
-    migrate()
-    local items = {}
-    -- Test Mode's own menu, while its patch is running and on
-    local tm_menu = package.loaded.test_mode_menu
-    local tp = testPatch()
-    if type(tm_menu) == "function" and tp and tp.on then
-        local ok_m, m = pcall(tm_menu)
-        if ok_m and type(m) == "table" then
-            m.separator = true
-            items[#items + 1] = m
+-- ---------------------------------------------------------------------------
+-- 1.6.0 (TK, mockup m52): the menu as groups, A to Z with Help last, shown in
+-- OrbitShelf's settings window when OrbitShelf 2.2.17+ is there, else in KOReader's
+-- menu with the same groups. Turn Off All Debug heads every group. A diagnostic's
+-- own times and log are a page of its own (was: hold it).
+-- ---------------------------------------------------------------------------
+
+-- OrbitShelf's settings window, when it's there and takes another patch's groups
+local function windowReady()
+    local O = package.loaded["orbitshelf_core"]
+    if type(O) ~= "table" then return nil end
+    if type(O.Settings) ~= "table" then pcall(require, "orbitshelf_settings") end
+    if type(O.Settings) == "table" and O.Settings.OPTS and type(O.Settings.show) == "function" then return O end
+    return nil
+end
+
+-- the window shuts first for anything Test Mode shows (its questions and Put Back
+-- picker), so they land on top of the screen, not under the window
+local function closeWindow()
+    local O = package.loaded["orbitshelf_core"]
+    local S = type(O) == "table" and O.Settings or nil
+    if type(S) == "table" and S.current and type(S.closeOnSleep) == "function" then pcall(S.closeOnSleep) end
+end
+
+-- OrbitShelf's logs folder (2.2.17+): how many files, how big
+local function osLogs()
+    local n, size = 0, 0
+    pcall(function()
+        local dir = SETTINGS_DIR .. "/orbitshelf/logs"
+        if lfs.attributes(dir, "mode") ~= "directory" then return end
+        for entry in lfs.dir(dir) do
+            local p = dir .. "/" .. entry
+            if lfs.attributes(p, "mode") == "file" then
+                n = n + 1
+                size = size + (lfs.attributes(p, "size") or 0)
+            end
         end
-    end
-    items[#items + 1] = {
-        text_func = function()
-            local n = debugOnCount()
-            local t = testPatch()
-            return "Turn Off All Debug  ·  " .. (n == 0 and "all off" or (n .. " on"))
-                .. ((t and t.on) and "  ·  Test Mode on" or "")
+    end)
+    return n, size
+end
+
+-- Turn Off All Debug with the Test Mode patch on: asks whether that goes off too
+local function turnOffWithTestMode(tm)
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = "The Test Mode patch is on too. Switch it off as well?",
+        ok_text = "Turn Off Test Mode Too",
+        cancel_text = "Keep Test Mode",
+        -- after the question has closed, so the restart question is on top
+        ok_callback = function()
+            UIManager:nextTick(function()
+                setTestPatch(false, function(moved)
+                    if moved then
+                        logger.info("debugging menu: Test Mode patch switched off")
+                        -- a restart question even when nothing else moved
+                        local before = asked_restart
+                        turnOffAllDebug(tm)
+                        if asked_restart == before then changed(true) end
+                    else
+                        turnOffAllDebug(tm)
+                    end
+                end)
+            end)
         end,
-        help_text = "Switches off every diagnostic (from the next restart) and the debug switches inside your patches and plugins: OrbitShelf Diagnostics and any other patch that lists one. Those go off straight away. With the Test Mode patch on, it asks whether to switch that off too.",
+        cancel_callback = function()
+            UIManager:nextTick(function() turnOffAllDebug(tm) end)
+        end,
+    })
+end
+
+-- Logging Time / Stop After as a page of choices, for all diagnostics (stem nil) or one
+local function timingLabel(stem, key)
+    local t = dtRead()
+    local fmt = key == "window_min" and fmtMinutes or fmtDays
+    local cur
+    if stem then cur = t.per[stem] and t.per[stem][key] else cur = t.all[key] end
+    if tonumber(cur) then return titlecase(fmt(cur)) end
+    if not stem then return "Each Its Own" end
+    local def = DT_DEFAULTS[stem] or {}
+    local own = key == "window_min" and def.window or def.expire
+    if cur == "own" then return "Its Own (" .. (own and titlecase(fmt(own)) or "?") .. ")" end
+    local all_v = tonumber(t.all[key])
+    return "Follow All (" .. (all_v and titlecase(fmt(all_v)) or (own and titlecase(fmt(own))) or "Its Own") .. ")"
+end
+
+local function timingPage(stem, key)
+    local fmt = key == "window_min" and fmtMinutes or fmtDays
+    local list = key == "window_min" and WINDOW_CHOICES or EXPIRE_CHOICES
+    local function current()
+        local t = dtRead()
+        if stem then return t.per[stem] and t.per[stem][key] end
+        return t.all[key]
+    end
+    local function set(v)
+        local t2 = dtRead()
+        if stem then
+            t2.per[stem] = t2.per[stem] or {}
+            t2.per[stem][key] = v
+        else
+            t2.all[key] = v
+        end
+        dtSave(t2)
+        changed()
+    end
+    local rows = {}
+    local function opt(text_func, is, v)
+        rows[#rows + 1] = {
+            text_func = text_func, radio = true, keep_menu_open = true,
+            checked_func = is,
+            callback = function(tm) set(v) refresh(tm) end,
+        }
+    end
+    if stem then
+        local def = DT_DEFAULTS[stem] or {}
+        local own = key == "window_min" and def.window or def.expire
+        opt(function()
+            local all_v = tonumber(dtRead().all[key])
+            return "Follow All (" .. (all_v and titlecase(fmt(all_v)) or (own and titlecase(fmt(own))) or "Its Own") .. ")"
+        end, function() return current() == nil end, nil)
+        opt(function() return "Its Own (" .. (own and titlecase(fmt(own)) or "?") .. ")" end,
+            function() return current() == "own" end, "own")
+    else
+        opt(function() return "Each Its Own" end, function() return current() == nil end, nil)
+    end
+    for _i, v in ipairs(list) do
+        opt(function() return titlecase(fmt(v)) end, function() return tonumber(current()) == v end, v)
+    end
+    return rows
+end
+
+-- a diagnostic's own page: its switch, its times, its log
+local function diagPage(d0, cur)
+    local rows = {}
+    local d = cur()
+    if not d then return rows end
+    rows[#rows + 1] = {
+        text_func = function()
+            local x = cur()
+            local pending = x and loaded[x.base] ~= nil and loaded[x.base] ~= x.on
+            return d0.name .. " Diagnostics · " .. (pending and "after a restart" or (x and x.on and "on" or "off"))
+        end,
+        help_text = "Switches this diagnostic on or off. It takes effect after a restart (KOReader asks once).",
+        checked_func = function() local x = cur() return x and x.on end,
+        enabled_func = function() return cur() ~= nil end,
         keep_menu_open = true,
         callback = function(tm)
-            local t = testPatch()
-            if not (t and t.on) then
-                turnOffAllDebug(tm)
-                return
-            end
-            local ConfirmBox = require("ui/widget/confirmbox")
-            UIManager:show(ConfirmBox:new{
-                text = "The Test Mode patch is on too. Switch it off as well?",
-                ok_text = "Turn Off Test Mode Too",
-                cancel_text = "Keep Test Mode",
-                -- after the question has closed, so the restart question is on top
-                ok_callback = function()
-                    UIManager:nextTick(function()
-                        local moved = setTestPatch(false)
-                        if moved then
-                            logger.info("debugging menu: Test Mode patch switched off")
-                            -- a restart question even when nothing else moved
-                            local before = asked_restart
-                            turnOffAllDebug(tm)
-                            if asked_restart == before then changed(true) end
-                        else
-                            turnOffAllDebug(tm)
-                        end
-                    end)
-                end,
-                cancel_callback = function()
-                    UIManager:nextTick(function() turnOffAllDebug(tm) end)
-                end,
-            })
+            local x = cur()
+            if x and setOn(x, not x.on) then refresh(tm) changed() end
         end,
-        separator = true,
     }
-    local function setAll(on, tm)
-        local any = false
-        for _i, d in ipairs(scan()) do
-            if d.on ~= on and setOn(d, on) then any = true end
+    if readsTiming(d.base, d.path) then
+        if (DT_DEFAULTS[d.stem] or {}).window then
+            rows[#rows + 1] = {
+                text_func = function() return "Logging Time · " .. timingLabel(d.stem, "window_min") end,
+                help_text = "How long this diagnostic logs after each KOReader start (from the next start). Follow All uses Logging › Logging Time.",
+                sub_item_table_func = function() return timingPage(d.stem, "window_min") end,
+            }
         end
-        refresh(tm)
-        if any then changed() end
+        rows[#rows + 1] = {
+            text_func = function() return "Stop After · " .. timingLabel(d.stem, "expire_days") end,
+            help_text = "How many days after its first run this diagnostic stops for good (until Restart Timers or Delete All Logs). Follow All uses Logging › Stop After.",
+            sub_item_table_func = function() return timingPage(d.stem, "expire_days") end,
+        }
+        rows[#rows + 1] = {
+            text_func = function() return "End Its Logging Now" .. (dtEnded(d.stem) and " · Ended" or "") end,
+            help_text = "This diagnostic stops writing to its log now, until the next start.",
+            enabled_func = function() return loaded[d.base] == true and not dtEnded(d.stem) end,
+            keep_menu_open = true,
+            callback = function(tm)
+                dtEnd(d.stem)
+                notify("Debugging: " .. d0.name .. " stopped logging (until the next start)")
+                refresh(tm)
+            end,
+        }
     end
-    -- single toggle: any off -> all on, all on -> all off
+    rows[#rows + 1] = {
+        text_func = function()
+            local x = cur()
+            if not x then return "Writes To · deleted" end
+            if isShared(x) then return "Writes To · diagnostics.log (shared)" end
+            local size = fmtSize(logSize(x))
+            return "Writes To · " .. (x.logs[1] or "its own log") .. (size and (", " .. size) or "")
+        end,
+        enabled = false,
+    }
+    rows[#rows + 1] = {
+        text = "Clear Its Log",
+        help_text = "Removes this diagnostic's log lines (in diagnostics.log and diagnostics.log.old) and its own log and stamp files, which also restarts its time window. The diagnostic stays.",
+        keep_menu_open = true,
+        callback = function(tm)
+            local x = cur()
+            if not x then return end
+            local n = deleteFiles(filesOf(x))
+            local dropped = isShared(x) and deleteTagLines(x.stem) or 0
+            if n == 0 and dropped == 0 then
+                notify("Debugging: " .. d0.name .. " has no log") return
+            end
+            notify(string.format("Debugging: %s log cleared (%d file%s%s)", d0.name,
+                n, n == 1 and "" or "s", dropped > 0 and (", " .. dropped .. " lines") or ""))
+            refresh(tm)
+        end,
+    }
+    rows[#rows + 1] = {
+        text = "Uninstall This Diagnostic",
+        help_text = "Deletes this diagnostic's patch file from the Kobo, and its log. To use it again you'd copy it back. Asks first.",
+        keep_menu_open = true,
+        callback = function(tm)
+            local x = cur()
+            if not x then return end
+            local running = loaded[x.base] == true
+            confirm(string.format("Uninstall the %s diagnostic?\n\nIts patch file (%s) and its log are deleted from the Kobo.", d0.name, x.base .. ".lua"), "Uninstall", function()
+                local files = filesOf(x)
+                for _i, p in ipairs(patchCopies(x.base)) do files[#files + 1] = p end
+                local n = deleteFiles(files)
+                if isShared(x) then deleteTagLines(x.stem) end
+                notify(string.format("Debugging: %s diagnostic uninstalled (%d file%s)", d0.name, n, n == 1 and "" or "s"))
+                refresh(tm)
+                -- it keeps running (and may write a new log) until restart
+                if running then changed() end
+            end)
+        end,
+    }
+    return rows
+end
+
+local function buildGroups(in_window)
+    migrate()
+    -- a Test Mode step: in the window, the window shuts first, then it runs
+    local function outside(fn)
+        return function(tm)
+            if in_window then
+                closeWindow()
+                UIManager:nextTick(function() fn(nil) end)
+            else
+                fn(tm)
+            end
+        end
+    end
+    local function turnOffRow()
+        return {
+            text_func = function()
+                local n = debugOnCount()
+                local t = testPatch()
+                return "Turn Off All Debug · " .. (n == 0 and "all off" or (n .. " on"))
+                    .. ((t and t.on) and ", Test Mode on" or "")
+            end,
+            help_text = "Switches off every diagnostic (from the next restart) and the debug switches inside your patches and plugins: OrbitShelf Diagnostics and any other patch that lists one. Those go off straight away. With the Test Mode patch on, it asks whether to switch that off too.",
+            keep_menu_open = true,
+            callback = function(tm)
+                local t = testPatch()
+                if not (t and t.on) then
+                    turnOffAllDebug(tm)
+                    return
+                end
+                outside(turnOffWithTestMode)(tm)
+            end,
+        }
+    end
+
+    -- 1.6.0 (TK): after "Restart later", Restart Now: switch several, restart once.
+    -- What waits: diagnostics (and the Test Mode patch) moved since this start, or any
+    -- other change that asked for a restart
+    local function waiting()
+        local n = 0
+        for _i, d in ipairs(scan()) do
+            if loaded[d.base] ~= nil and loaded[d.base] ~= d.on then n = n + 1 end
+        end
+        local t = testPatch()
+        if t and loaded[TEST_BASE] ~= nil and loaded[TEST_BASE] ~= t.on then n = n + 1 end
+        return n
+    end
+    local function restartRow()
+        return {
+            text_func = function()
+                local n = waiting()
+                if n == 0 and not asked_restart then return "Restart Now · nothing waiting" end
+                if n == 0 then return "Restart Now · changes waiting" end
+                return string.format("Restart Now · %d change%s waiting", n, n == 1 and "" or "s")
+            end,
+            help_text = "Restarts KOReader now, so every diagnostic you switched (and any time you changed) takes effect at once.",
+            enabled_func = function() return asked_restart or waiting() > 0 end,
+            keep_menu_open = true,
+            callback = function()
+                if in_window then closeWindow() end
+                UIManager:nextTick(function()
+                    UIManager:broadcastEvent(require("ui/event"):new("Restart"))
+                end)
+            end,
+        }
+    end
+    -- every group starts with these: Turn Off All Debug, and Restart Now (in the window
+    -- only while something waits; in KOReader's menu always, greyed when nothing does)
+    local function head()
+        local rows = { turnOffRow() }
+        if not in_window or asked_restart or waiting() > 0 then rows[#rows + 1] = restartRow() end
+        return rows
+    end
+
+    -- Diagnostics
     local function allOn()
         local n = 0
         for _i, d in ipairs(scan()) do
@@ -1108,57 +1198,26 @@ local function buildItems()
         end
         return n > 0
     end
-    items[#items + 1] = {
-        text_func = function() return allOn() and "All off" or "All on" end,
+    local diag = head()
+    diag[#diag + 1] = {
+        text = "All Diagnostics",
+        help_text = "Every diagnostic on, or every one off (from the next restart). Test Mode isn't one of them.",
         checked_func = allOn,
         keep_menu_open = true,
-        callback = function(tm) setAll(not allOn(), tm) end,
-        separator = true,
-    }
-
-    -- debug timing contract v1: times for all diagnostics, End Logging Now, Restart Timers
-    items[#items + 1] = {
-        text_func = function()
-            local v = tonumber(dtRead().all.window_min)
-            return "Logging Time  ·  " .. (v and titlecase(fmtMinutes(v)) or "Each Its Own")
-        end,
-        help_text = "How long every diagnostic logs after each KOReader start (from the next start). Each Its Own keeps each one's own time. Hold a diagnostic below to give it its own. Diagnostics that log per session or after each sleep keep doing that.",
-        keep_menu_open = true,
-        callback = function(tm) timingChoices(nil, "window_min", nil, function() refresh(tm) changed() end) end,
-    }
-    items[#items + 1] = {
-        text_func = function()
-            local v = tonumber(dtRead().all.expire_days)
-            return "Stop After  ·  " .. (v and titlecase(fmtDays(v)) or "Each Its Own")
-        end,
-        help_text = "How many days after its first run a diagnostic stops for good (until Restart Timers or Delete All Logs). Each Its Own keeps each one's own limit. Hold a diagnostic below to give it its own.",
-        keep_menu_open = true,
-        callback = function(tm) timingChoices(nil, "expire_days", nil, function() refresh(tm) changed() end) end,
-    }
-    items[#items + 1] = {
-        text_func = function() return "End Logging Now" .. (dtEnded("*") and "  ·  Ended" or "") end,
-        help_text = "Every diagnostic that's running stops writing to its log now, until the next start. Hold a diagnostic below to end just that one.",
-        enabled_func = function() return not dtEnded("*") end,
-        keep_menu_open = true,
         callback = function(tm)
-            dtEnd()
-            notify("Debugging: diagnostics stopped logging (until the next start)")
+            local on, any = not allOn(), false
+            for _i, d in ipairs(scan()) do
+                if d.on ~= on and setOn(d, on) then any = true end
+            end
             refresh(tm)
+            if any then changed() end
         end,
     }
-    items[#items + 1] = {
-        text = "Restart Timers",
-        help_text = "Starts every diagnostic's time window again (and its days until it stops for good), from the next start. Logs are kept; Delete All Logs does this too.",
-        keep_menu_open = true,
-        callback = function(tm) restartTimers() refresh(tm) end,
-        separator = true,
-    }
-
     local list = scan()
     if #list == 0 then
-        items[#items + 1] = { text = "No diagnostics found", enabled = false, separator = true }
+        diag[#diag + 1] = { text = "No diagnostics found", enabled = false }
     end
-    for idx, d0 in ipairs(list) do
+    for _i, d0 in ipairs(list) do
         local base = d0.base
         -- current state straight from disk (cheap: one file check)
         local function cur()
@@ -1167,89 +1226,226 @@ local function buildItems()
             d0.on, d0.path = on, path
             return d0
         end
-        items[#items + 1] = {
+        diag[#diag + 1] = {
             text_func = function()
                 local d = cur()
-                if not d then return d0.name .. "  ·  deleted" end
+                if not d then return d0.name .. " · deleted" end
                 local pending = loaded[base] ~= nil and loaded[base] ~= d.on
-                -- with the shared log there is no per-diagnostic size to show
-                local logpart
-                if not isShared(d) then
-                    local size = fmtSize(logSize(d))
-                    logpart = size and ("log " .. size) or "no log"
-                end
-                -- its times (debug timing contract v1): window, then stop-after
                 local times
                 if readsTiming(d.base, d.path) then
                     local def = DT_DEFAULTS[d.stem] or {}
                     local w = dtEffective(d.stem, "window_min")
                     local e = dtEffective(d.stem, "expire_days")
-                    times = (w and fmtMinutes(w) or def.per or "own window") .. ", stops after " .. fmtDays(e)
+                    times = (w and fmtMinutes(w) or def.per or "own window") .. ", " .. fmtDays(e)
                     if loaded[base] and dtEnded(d.stem) then times = times .. ", ended" end
                 else
                     times = "own times"
                 end
-                return titlecase(d.name .. "  ·  " .. times .. (logpart and ("  ·  " .. logpart) or "")
-                    .. (pending and "  (after restart)" or ""))
+                return d0.name .. " · " .. titlecase(times) .. (pending and " (after restart)" or "")
             end,
+            help_text = "The switch: on or off, after a restart. Tap its name for its own times and its log.",
             checked_func = function() local d = cur() return d and d.on end,
             enabled_func = function() return cur() ~= nil end,
             keep_menu_open = true,
-            hold_callback = function(tm)
-                local d = cur()
-                if d then holdMenu(d, tm) end
-            end,
-            callback = function(tm)
+            checkmark_callback = function(tm)
                 local d = cur()
                 if d and setOn(d, not d.on) then refresh(tm) changed() end
             end,
-            separator = (idx == #list) or nil,
+            sub_item_table_func = function() return diagPage(d0, cur) end,
+        }
+    end
+    local switches = debugSwitches()
+    for _i, sw in ipairs(switches) do
+        diag[#diag + 1] = {
+            text_func = function()
+                local ok, on = pcall(sw.is_on)
+                return sw.label .. " · " .. ((ok and on) and "On, Tap To Turn Off" or "Off")
+            end,
+            help_text = "A debug switch inside a patch or plugin (it's switched on there). Tap to turn it off now.",
+            enabled_func = function() local ok, on = pcall(sw.is_on) return ok and on and true or false end,
+            keep_menu_open = true,
+            callback = function(tm)
+                local okO, err = pcall(sw.off)
+                if okO then
+                    notify("Debug off: " .. sw.label)
+                else
+                    logger.warn("debugging menu: couldn't turn off", sw.label, err)
+                end
+                refresh(tm)
+            end,
         }
     end
 
-    items[#items + 1] = {
-        text_func = function()
-            return "Diagnostics Log  ·  " .. (fmtSize(fileSize(SHARED_LOG)) or "none")
-        end,
-        enabled = false,
+    -- Logging
+    local logging = head()
+    for _i, r in ipairs({
+        {
+            text_func = function() return "Logging Time · " .. timingLabel(nil, "window_min") end,
+            help_text = "How long every diagnostic logs after each KOReader start (from the next start). Each Its Own keeps each one's own time. A diagnostic's own page can give it its own. Diagnostics that log per session or after each sleep keep doing that.",
+            sub_item_table_func = function() return timingPage(nil, "window_min") end,
+        },
+        {
+            text_func = function() return "Stop After · " .. timingLabel(nil, "expire_days") end,
+            help_text = "How many days after its first run a diagnostic stops for good (until Restart Timers or Delete All Logs). Each Its Own keeps each one's own limit.",
+            sub_item_table_func = function() return timingPage(nil, "expire_days") end,
+        },
+        {
+            text_func = function() return "End Logging Now" .. (dtEnded("*") and " · Ended" or "") end,
+            help_text = "Every diagnostic that's running stops writing to its log now, until the next start.",
+            enabled_func = function() return not dtEnded("*") end,
+            keep_menu_open = true,
+            callback = function(tm)
+                dtEnd()
+                notify("Debugging: diagnostics stopped logging (until the next start)")
+                refresh(tm)
+            end,
+        },
+        {
+            text = "Restart Timers",
+            help_text = "Starts every diagnostic's time window again (and its days until it stops for good), from the next start. Logs are kept; Delete All Logs does this too.",
+            keep_menu_open = true,
+            callback = function(tm) restartTimers() refresh(tm) end,
+        },
+    }) do logging[#logging + 1] = r end
+
+    -- Logs
+    local logs = head()
+    for _i, r in ipairs({
+        {
+            text_func = function() return "Diagnostics Log · " .. (fmtSize(fileSize(SHARED_LOG)) or "none") end,
+            help_text = "koreader/diagnostics.log: every diagnostic writes here, each line tagged with its name.",
+            enabled = false,
+        },
+        {
+            text_func = function() return "Crash.log · " .. (fmtSize(fileSize(CRASH)) or "none") end,
+            help_text = "koreader/crash.log: KOReader's own log.",
+            enabled = false,
+        },
+        {
+            text_func = function()
+                local n, size = osLogs()
+                if n == 0 then return "OrbitShelf Logs · none" end
+                return string.format("OrbitShelf Logs · %d file%s, %s", n, n == 1 and "" or "s", fmtSize(size) or "0 B")
+            end,
+            help_text = "settings/orbitshelf/logs/: OrbitShelf's own logs (translations, diagnostics state).",
+            enabled = false,
+        },
+        {
+            text = "Combine Logs",
+            help_text = "One file, koreader/debug-all.log: the shared diagnostics log plus the end of crash.log, to send.",
+            keep_menu_open = true,
+            callback = function() combine() end,
+        },
+        {
+            text = "Clear Crash.log",
+            help_text = "Empties crash.log (asks first). version.log is never touched.",
+            keep_menu_open = true,
+            callback = function(tm) clearCrash() refresh(tm) end,
+        },
+        {
+            text = "Delete All Logs",
+            help_text = "Empties crash.log and removes every diagnostic and OrbitShelf log and state file (this also restarts their time windows). version.log stays. Asks first.",
+            keep_menu_open = true,
+            callback = function(tm) deleteAll() refresh(tm) end,
+        },
+    }) do logs[#logs + 1] = r end
+
+    local out = {
+        { text = "Diagnostics", help_text = "Each diagnostic patch: on or off, its times and its log.", sub_item_table = diag },
+        { text = "Logging", help_text = "The times every diagnostic follows.", sub_item_table = logging },
+        { text = "Logs", help_text = "The logs' sizes, and tidying them up.", sub_item_table = logs },
     }
-    items[#items + 1] = { text = "Delete All Logs", keep_menu_open = true,
-        callback = function(tm) deleteAll() refresh(tm) end, separator = true }
-    items[#items + 1] = {
-        text_func = function()
-            return "Crash.log  ·  " .. (fmtSize(fileSize(CRASH)) or "none")
-        end,
-        enabled = false,
-    }
-    items[#items + 1] = { text = "Clear Crash.log", keep_menu_open = true,
-        callback = function(tm) clearCrash() refresh(tm) end }
-    items[#items + 1] = { text = "Combine Logs", keep_menu_open = true,
-        callback = function() combine() end }
-    -- Test Mode patch, on its own (not a diagnostic)
+
+    -- Test Mode, when its patch is there: the patch's switch and, while it runs, Test
+    -- Mode's own rows (its menu, unchanged)
     if testPatch() then
-        items[#items].separator = true
-        items[#items + 1] = {
+        local tmode = head()
+        tmode[#tmode + 1] = {
             text_func = function()
                 local t = testPatch()
-                if not t then return "Test Mode  ·  deleted" end
+                if not t then return "Test Mode Patch · deleted" end
                 local pending = loaded[TEST_BASE] ~= nil and loaded[TEST_BASE] ~= t.on
-                return "Test Mode Patch" .. (pending and "  (after restart)" or "")
+                return "Test Mode Patch" .. (pending and " · after a restart" or "")
             end,
-            help_text = "Switches the Test Mode patch on or off (after a restart), like a diagnostic. Switching it off while Test Mode is on turns Test Mode off first, so you can reset your test books.",
+            help_text = "Switches the Test Mode patch on or off (after a restart), like a diagnostic. Switching it off while Test Mode is on asks about putting things back first.",
             checked_func = function() local t = testPatch() return t and t.on end,
             enabled_func = function() return testPatch() ~= nil end,
             keep_menu_open = true,
             callback = function(tm)
                 local t = testPatch()
-                if t and setTestPatch(not t.on) then refresh(tm) changed() end
+                if not t then return end
+                local function go(tm2)
+                    setTestPatch(not t.on, function(moved)
+                        if moved then refresh(tm2) changed() end
+                    end)
+                end
+                if t.on then outside(go)(tm) else go(tm) end
             end,
         }
+        local tm_menu = package.loaded.test_mode_menu
+        local tp = testPatch()
+        if type(tm_menu) == "function" and tp and tp.on then
+            local ok_m, m = pcall(tm_menu)
+            local sub = ok_m and type(m) == "table"
+                and (m.sub_item_table or (type(m.sub_item_table_func) == "function" and m.sub_item_table_func())) or nil
+            if type(sub) == "table" then
+                for _i, it in ipairs(sub) do
+                    if type(it) == "table" then
+                        local row = {}
+                        for k, v in pairs(it) do row[k] = v end
+                        -- its separators don't matter here
+                        row.separator = nil
+                        if type(it.callback) == "function" then
+                            row.callback = outside(it.callback)
+                        end
+                        tmode[#tmode + 1] = row
+                    end
+                end
+            end
+        end
+        out[#out + 1] = { text = "Test Mode", help_text = "The Test Mode patch: its switch, and Test Mode itself while it runs.", sub_item_table = tmode }
     end
-    return items
+
+    local function page(t, body)
+        return { text = t, keep_menu_open = true,
+            callback = function() UIManager:show(require("ui/widget/infomessage"):new{ text = body }) end }
+    end
+    out[#out + 1] = { text = "Help", sub_item_table = {
+        page("Switching Diagnostics", "Diagnostics are patches whose name has \"diagnostic\" in it. On, a diagnostic sits in patches/; off, it waits in patches/debug/, where KOReader doesn't load it, so it costs nothing. A switch takes effect after a restart (asked once)."),
+        page("Logs", "Every diagnostic writes to koreader/diagnostics.log, each line tagged with its name. Combine Logs puts it and the end of crash.log in debug-all.log to send. Delete All Logs empties crash.log too; version.log is never touched."),
+        page("Times", "Logging Time: how long a diagnostic logs after each start. Stop After: days after its first run until it stops for good. Set them for all under Logging, or one by one on a diagnostic's own page."),
+        { text = "Debugging Menu " .. VERSION, enabled = false },
+    } }
+    return out
 end
 
 local function menu()
-    return { text = "Debugging", sub_item_table_func = buildItems }
+    return {
+        text = "Debugging",
+        keep_menu_open = true,
+        -- 1.6.0: decided on the tap (patches are set up before OrbitShelf loads)
+        callback = function(touchmenu_instance)
+            local O = windowReady()
+            if not O then
+                if touchmenu_instance and type(touchmenu_instance.onMenuSelect) == "function" then
+                    touchmenu_instance:onMenuSelect({ text = "Debugging", sub_item_table = buildGroups(false) })
+                end
+                return
+            end
+            if touchmenu_instance and type(touchmenu_instance.closeMenu) == "function" then
+                pcall(touchmenu_instance.closeMenu, touchmenu_instance)
+            end
+            UIManager:nextTick(function()
+                local ok, shown = pcall(O.Settings.show, function() return buildGroups(true) end,
+                    { title = "Debugging", version = VERSION })
+                if not ok or shown == false then
+                    logger.warn("debugging menu: settings window didn't open:", tostring(shown))
+                    UIManager:show(require("ui/widget/infomessage"):new{
+                        text = "The Debugging window didn't open. crash.log has why.", timeout = 3 })
+                end
+            end)
+        end,
+    }
 end
 
 -- Add-ons > Debugging, library only.

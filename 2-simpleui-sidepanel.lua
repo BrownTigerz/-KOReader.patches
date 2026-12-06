@@ -1,10 +1,10 @@
--- SimpleUI Side Panel v1.0.40
--- Version: 1.0.40
+-- SimpleUI Side Panel v1.0.44
+-- Version: 1.0.44
 -- Tools → SimpleUI Side Panel
 -- Full edge-swipe panel for SimpleUI (TBR, collections, new, history, BookOrbit).
 -- Changelog: changelog/2-simpleui-sidepanel.md
 
-local VERSION = "1.0.40"
+local VERSION = "1.0.44"
 local TAG = "simpleui-sidepanel " .. VERSION .. ":"
 local SETTINGS_KEY = "simpleui_sidepanel"
 local OLD_KEY = "simpleui_mod"
@@ -20,6 +20,7 @@ local function loadConfig()
         tbr_panel = "right", tbr_edge = "narrow", tbr_panel_view = "tbr",
         tbr_panel_colls = {}, tbr_panel_show_tbr = true, tbr_panel_show_new = true,
         bo_colls = {}, bo_show_new = false, history_source = "device",
+        tbr_panel_edge = "right", -- 1.0.43: the edge Edge Swipe goes back to when switched on
     }
     local saved = G_reader_settings and G_reader_settings:readSetting(SETTINGS_KEY)
     if type(saved) ~= "table" and G_reader_settings then
@@ -49,7 +50,7 @@ local function saveConfig()
         tbr_panel = cfg.tbr_panel, tbr_edge = cfg.tbr_edge, tbr_panel_view = cfg.tbr_panel_view,
         tbr_panel_colls = cfg.tbr_panel_colls, tbr_panel_show_tbr = cfg.tbr_panel_show_tbr,
         tbr_panel_show_new = cfg.tbr_panel_show_new, bo_colls = cfg.bo_colls, bo_show_new = cfg.bo_show_new,
-        history_source = cfg.history_source,
+        history_source = cfg.history_source, tbr_panel_edge = cfg.tbr_panel_edge,
     })
     if G_reader_settings.flush then pcall(G_reader_settings.flush, G_reader_settings) end
 end
@@ -251,8 +252,10 @@ local function panelViews()
     for _i, name in ipairs(cfg.tbr_panel_colls or {}) do
         if type(name) == "string" and #collList(name) > 0 then views[#views + 1] = "coll:" .. name end
     end
+    -- 1.0.43 (TK): every ticked BookOrbit collection has its page, even when its saved list
+    -- is empty (it was hidden then, so a refresh that came back empty took it away for good)
     for _i, e in ipairs(cfg.bo_colls or {}) do
-        if type(e) == "table" and e.id and type(boCollList) == "function" and #boQuick(boCollList, e.id) > 0 then
+        if type(e) == "table" and e.id then
             views[#views + 1] = "bo:" .. tostring(e.id)
         end
     end
@@ -314,8 +317,8 @@ local function viewIsAvailable(v)
         return isCollPicked(n) and #collList(n) > 0
     end
     if v:sub(1, 3) == "bo:" then
+        -- 1.0.43 (TK): a ticked BookOrbit collection always has its page, even empty
         return type(isBoPicked) == "function" and isBoPicked(v:sub(4))
-            and type(boCollList) == "function" and #boQuick(boCollList, v:sub(4)) > 0
     end
     return false
 end
@@ -337,6 +340,7 @@ local function clampOpensToSetting()
 end
 
 local boAfterShow -- 1.0.15, set after the BookOrbit list code
+local openPanelSettings -- 1.0.43 (TK, m51): the gear; set after the settings menu
 local BoThumbs = {} -- 1.0.30: covers of BookOrbit books not on this device (below)
 
 -- Compact book detail dialog (tap instead of immediate open).
@@ -366,7 +370,6 @@ local function showCompactBookDetail(hs, opts)
     local GestureRange    = require("ui/gesturerange")
     local Size            = require("ui/size")
     local Blitbuffer      = require("ffi/blitbuffer")
-    local ButtonTable     = require("ui/widget/buttontable")
 
     local title     = opts.title or _("Untitled")
     local authors   = opts.authors or ""
@@ -442,11 +445,72 @@ local function showCompactBookDetail(hs, opts)
             bo_refresh_task = nil
         end
         bo_refreshed_open = false
-        pcall(UIManager.close, UIManager, root)
+        -- 1.0.42 (TK): with the panel's own area refreshed (the same "full" as closing it),
+        -- or its top, above the sheet, stayed on screen
+        local region = root._sui_panel_dimen
+        if region then
+            pcall(UIManager.close, UIManager, root, "full", region)
+        else
+            pcall(UIManager.close, UIManager, root)
+        end
+    end
+
+    -- 1.0.42 (TK): a BookOrbit book with OrbitShelf on: OrbitShelf's own book sheet, the
+    -- same as its shelves' (Get it / This book / More, the Queue with Wi-Fi off, its Popup
+    -- Style, Colour and flashes), with the cover, year · format · size and the description
+    do
+        local O = package.loaded["orbitshelf_core"]
+        local id = is_bo and type(entry) == "table" and tonumber(entry.id) or nil
+        if id and type(O) == "table" and type(O.bookSheet) == "function" and not orbitShelfOff()
+                and (type(O.boActive) ~= "function" or O.boActive()) then
+            local function book()
+                return { bookorbit_id = id, title = title, display_title = title, author = authors,
+                    filepath = (type(fp) == "string" and fp ~= "") and fp or nil,
+                    cover_image_path = BoThumbs.path and BoThumbs.path(entry) or nil,
+                    description = description ~= "" and description or nil }
+            end
+            local extra
+            if opts.remove_label and type(opts.on_remove) == "function" then
+                extra = { { text = opts.remove_label, callback = function() pcall(opts.on_remove) end } }
+            end
+            local sheet_opts = { detail = BoThumbs.detailOf and BoThumbs.detailOf(id) or nil, extra = extra,
+                flash = type(O.cfg) == "table" and O.cfg.flash_download_menu or nil,
+                on_downloaded = function() if type(opts.on_downloaded) == "function" then pcall(opts.on_downloaded) end end }
+            local okS, shown, sheet = pcall(O.bookSheet, book(), sheet_opts)
+            if okS and shown then
+                -- BookOrbit's details not in yet (Wi-Fi on): shown again once they are.
+                -- 1.0.42: not for a book on the device (its file gives the format and size);
+                -- after the sheet is on screen (the fetch holds the screen while it runs);
+                -- drawn again in place, without flashes
+                local on_dev = type(fp) == "string" and fp ~= ""
+                if not sheet_opts.detail and not on_dev and BoThumbs.fetchDetail then
+                    local function isUp()
+                        local st = UIManager._window_stack or {}
+                        for i = 1, #st do
+                            if st[i].widget == sheet then return true end
+                        end
+                        return false
+                    end
+                    UIManager:scheduleIn(0.4, function()
+                        if not (sheet and isUp()) then return end
+                        BoThumbs.fetchDetail(id, function(body)
+                            if not (sheet and isUp()) then return end
+                            sheet_opts.detail = body
+                            sheet_opts.replaces = sheet
+                            local okR, shownR, sheetR = pcall(O.bookSheet, book(), sheet_opts)
+                            sheet_opts.replaces = nil
+                            if okR and shownR then sheet = sheetR end
+                        end)
+                    end)
+                end
+                return
+            end
+        end
     end
 
     local sw, sh = Screen:getWidth(), Screen:getHeight()
-    local dlg_w = math.floor(math.min(sw, sh) * 0.86)
+    -- 1.0.42: a sheet across the screen (was a card, 86%)
+    local dlg_w = sw - Screen:scaleBySize(16) - 2 * Size.border.window
     local pad = Screen:scaleBySize(14)
     local cover_h = Screen:scaleBySize(110)
     local cover_w = math.floor(cover_h * 2 / 3)
@@ -591,13 +655,14 @@ local function showCompactBookDetail(hs, opts)
         end
     end
 
-    local buttons = {}
-    local row1 = {}
-    -- 1.0.31: not on the device: Download, straight from BookOrbit
+    -- 1.0.42 (TK, m45d): OrbitShelf's look: a sheet from the bottom, a section per kind of
+    -- thing (Get it, This book), pill buttons; black and white, Cancel at the bottom
+    local get, this = {}, {}
+    -- 1.0.31: not on the device: Download, straight from BookOrbit (1.0.42: always just
+    -- "Download"; the format and size are on the line above)
     if is_bo and not open_enabled and bo_id and bookOrbitInstalled() then
-        local fl = type(bod) == "table" and BoThumbs.fileLabel(BoThumbs.pickFile(bod)) or nil
-        row1[#row1 + 1] = {
-            text = fl and fl ~= "" and T(_("Download %1"), fl:match("^[^·]+"):gsub("%s+$", "")) or _("Download"),
+        get[#get + 1] = {
+            text = _("Download"), fill = true,
             callback = function()
                 closeDlg()
                 BoThumbs.download({ id = bo_id, title = title }, function()
@@ -606,62 +671,34 @@ local function showCompactBookDetail(hs, opts)
             end,
         }
     else
-    -- 1.0.32: says what opening it means: Read, Continue Reading or Read Again
-    local open_text = _("Open")
-    if not open_enabled and orbitShelfOff() then open_text = _("Not on this Kobo") end
-    if open_enabled then
-        if status == "complete" or (percent and percent >= 1) then open_text = _("Read Again")
-        elseif percent and percent > 0 then open_text = _("Continue Reading")
-        else open_text = _("Read") end
-    end
-    row1[#row1 + 1] = {
-        text = open_text,
-        enabled = open_enabled,
-        callback = function()
-            closeDlg()
-            if open_enabled then
-                local open_fn = hs and hs._ctx_cache and hs._ctx_cache.open_fn
-                if type(open_fn) == "function" then
-                    open_fn(fp)
-                else
-                    require("apps/reader/readerui"):showReader(fp)
-                end
-            end
-        end,
-    }
-    end
-    -- 1.0.39: the Book Page button whenever OrbitShelf is installed (was: only with Use BookOrbit off)
-    if bookPageHS() and (open_enabled or (bo_id and not orbitShelfOff())) then
-        row1[#row1 + 1] = {
-            text = _("Book Page"),
+        -- 1.0.32: says what opening it means: Read, Continue Reading or Read Again
+        local open_text = _("Open")
+        if not open_enabled and orbitShelfOff() then open_text = _("Not on this Kobo") end
+        if open_enabled then
+            if status == "complete" or (percent and percent >= 1) then open_text = _("Read Again")
+            elseif percent and percent > 0 then open_text = _("Continue Reading")
+            else open_text = _("Read") end
+        end
+        get[#get + 1] = {
+            text = open_text, fill = true,
+            enabled = open_enabled,
             callback = function()
                 closeDlg()
-                UIManager:nextTick(function() openBookPage(open_enabled and fp or nil, bo_id) end)
-            end,
-        }
-    end
-    if show_bo_btn then
-        row1[#row1 + 1] = {
-            text = _("BookOrbit"),
-            callback = function()
-                closeDlg()
-                if hs then hs._navbar_closing_intentionally = true end
-                UIManager:nextTick(function()
-                    local ok = openBoBookDetail(bo_id, title)
-                    if hs then hs._navbar_closing_intentionally = nil end
-                    if not ok then
-                        panelNote(_("Could not open BookOrbit. Is the plugin installed and signed in?"))
+                if open_enabled then
+                    local open_fn = hs and hs._ctx_cache and hs._ctx_cache.open_fn
+                    if type(open_fn) == "function" then
+                        open_fn(fp)
+                    else
+                        require("apps/reader/readerui"):showReader(fp)
                     end
-                end)
+                end
             end,
         }
     end
-    buttons[#buttons + 1] = row1
-    local row2 = {}
     -- 1.0.32: a BookOrbit book on the device can go again (it stays in
     -- BookOrbit): KOReader's own delete, which also clears its sidecar
     if is_bo and open_enabled and bookOrbitInstalled() then
-        row2[#row2 + 1] = {
+        get[#get + 1] = {
             text = _("Remove From Device"),
             callback = function()
                 closeDlg()
@@ -686,66 +723,142 @@ local function showCompactBookDetail(hs, opts)
         }
     end
     if opts.remove_label and type(opts.on_remove) == "function" then
-        row2[#row2 + 1] = {
+        get[#get + 1] = {
             text = opts.remove_label,
             callback = function() closeDlg() pcall(opts.on_remove) end,
         }
     end
-    row2[#row2 + 1] = {
-        text = _("Cancel"),
-        callback = function()
-            closeDlg()
-        end,
-    }
-    buttons[#buttons + 1] = row2
+    -- 1.0.39: the Book Page button whenever OrbitShelf is installed (was: only with Use BookOrbit off)
+    if bookPageHS() and (open_enabled or (bo_id and not orbitShelfOff())) then
+        this[#this + 1] = {
+            text = _("Book Page"), fill = true,
+            callback = function()
+                closeDlg()
+                UIManager:nextTick(function() openBookPage(open_enabled and fp or nil, bo_id) end)
+            end,
+        }
+    end
+    if show_bo_btn then
+        this[#this + 1] = {
+            text = _("Open In BookOrbit"),
+            callback = function()
+                closeDlg()
+                if hs then hs._navbar_closing_intentionally = true end
+                UIManager:nextTick(function()
+                    local ok = openBoBookDetail(bo_id, title)
+                    if hs then hs._navbar_closing_intentionally = nil end
+                    if not ok then
+                        panelNote(_("Could not open BookOrbit. Is the plugin installed and signed in?"))
+                    end
+                end)
+            end,
+        }
+    end
 
-    local button_table = ButtonTable:new{
-        width = dlg_w - pad * 2,
-        buttons = buttons,
-        zero_sep = true,
-        show_parent = nil, -- set after dlg exists
-    }
-
-    content[#content + 1] = button_table
+    local INK, PAPER = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
+    local RULE, DIM = Blitbuffer.COLOR_LIGHT_GRAY, Blitbuffer.COLOR_DARK_GRAY
+    local function px(v) return Screen:scaleBySize(v) end
+    local sheet_w = sw - 2 * px(8)
+    local in_w = sheet_w - 2 * pad - 2 * Size.border.window
+    local taps = {}
+    local function tapped(w, cb)
+        local box = InputContainer:new{ dimen = Geom:new{ w = w:getSize().w, h = w:getSize().h }, w }
+        taps[#taps + 1] = { box = box, cb = cb }
+        return box
+    end
+    local function pill(p)
+        local enabled = p.enabled ~= false
+        local t = TextWidget:new{ text = p.text, face = Font:getFace("cfont", 16), bold = true,
+            fgcolor = (p.fill and enabled) and PAPER or (enabled and INK or DIM), max_width = in_w - px(60) }
+        local h = t:getSize().h + px(16)
+        local f = FrameContainer:new{ radius = math.floor(h / 2), bordersize = px(2), color = enabled and INK or DIM,
+            background = (p.fill and enabled) and INK or PAPER, padding = 0, padding_left = px(20), padding_right = px(20),
+            padding_top = px(8), padding_bottom = px(8), margin = 0, t }
+        return enabled and tapped(f, p.callback) or f
+    end
+    local function pillRows(list, w)
+        local g = VerticalGroup:new{ align = "left" }
+        local row, used = HorizontalGroup:new{ align = "center" }, 0
+        for i = 1, #list do
+            local p = pill(list[i])
+            local pw = p:getSize().w
+            if used > 0 and used + px(10) + pw > w then
+                g[#g + 1] = row
+                g[#g + 1] = VerticalSpan:new{ width = px(8) }
+                row, used = HorizontalGroup:new{ align = "center" }, 0
+            end
+            if used > 0 then row[#row + 1] = HorizontalSpan:new{ width = px(10) } used = used + px(10) end
+            row[#row + 1] = p
+            used = used + pw
+        end
+        if #row > 0 then g[#g + 1] = row end
+        return g
+    end
+    local function section(head, list, chip, strong)
+        local w = in_w - 2 * px(14)
+        local g = VerticalGroup:new{ align = "left",
+            TextWidget:new{ text = head, face = Font:getFace("cfont", 12), bold = true, fgcolor = DIM, max_width = w } }
+        if chip then
+            g[#g + 1] = VerticalSpan:new{ width = px(8) }
+            g[#g + 1] = FrameContainer:new{ radius = px(12), bordersize = px(1), color = INK, padding = 0,
+                padding_left = px(10), padding_right = px(10), padding_top = px(2), padding_bottom = px(2), margin = 0,
+                TextWidget:new{ text = chip, face = Font:getFace("cfont", 13), bold = true, max_width = w - px(24) } }
+        end
+        g[#g + 1] = VerticalSpan:new{ width = px(10) }
+        g[#g + 1] = pillRows(list, w)
+        return FrameContainer:new{ width = in_w, radius = px(16), bordersize = strong and px(2) or px(1),
+            color = strong and INK or RULE, padding = px(14), margin = 0, g }
+    end
+    local upper = function(x) return (tostring(x):upper()) end
+    content[#content + 1] = section(upper(_("Get it")), get,
+        is_bo and (on_device and _("On this device") or _("Not on this device")) or nil, true)
+    if #this > 0 then
+        content[#content + 1] = VerticalSpan:new{ width = px(10) }
+        content[#content + 1] = section(upper(_("This book")), this)
+    end
+    content[#content + 1] = VerticalSpan:new{ width = px(12) }
+    local ct = TextWidget:new{ text = _("Cancel"), face = Font:getFace("cfont", 16), bold = true }
+    local cancel_h = ct:getSize().h + px(16)
+    content[#content + 1] = tapped(FrameContainer:new{ width = in_w, radius = math.floor(cancel_h / 2), bordersize = px(2),
+        color = INK, padding = 0, padding_top = px(8), padding_bottom = px(8), margin = 0,
+        CenterContainer:new{ dimen = Geom:new{ w = in_w - px(4), h = ct:getSize().h }, ct } }, function() closeDlg() end)
 
     frame = FrameContainer:new{
-        background = Blitbuffer.COLOR_WHITE,
+        width = sheet_w,
+        background = PAPER,
         bordersize = Size.border.window,
-        radius = Size.radius.window,
+        radius = px(22),
         padding = pad,
-        -- Cancel runs to the bottom edge: no blank strip under it that looks
-        -- like part of the button but does nothing
-        padding_bottom = 0,
+        padding_bottom = pad + px(14),
         margin = 0,
         content,
     }
 
+    local BottomContainer = require("ui/widget/container/bottomcontainer")
     dlg = InputContainer:new{
         dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh },
         -- 1.0.39: not modal, so KOReader's screenshot dialog (and other popups) show on top
         name = "sui_sidepanel_compact_detail",
-        CenterContainer:new{
-            dimen = Geom:new{ w = sw, h = sh },
+        BottomContainer:new{
+            dimen = Geom:new{ w = sw, h = sh + px(14) },
             frame,
         },
     }
-    -- so ButtonTable callbacks / focus work
-    button_table.show_parent = dlg
 
-    -- Tap outside the frame closes the dialog (Cancel equivalent)
+    -- a pill tapped runs its callback; outside the sheet closes it (Cancel)
     dlg.ges_events = {
         TapClose = { GestureRange:new{ ges = "tap", range = function() return dlg.dimen end } },
     }
-    function dlg:onTapClose(_, ges)
+    function dlg:onTapClose(_arg, ges)
         if not ges or not ges.pos then return true end
-        -- only close when the tap is outside the white card
-        if frame.dimen and not frame.dimen:contains(ges.pos) then
-            closeDlg()
-            return true
+        for i = 1, #taps do
+            local d = taps[i].box.dimen
+            if d and d.x and ges.pos:intersectWith(d) then
+                pcall(taps[i].cb)
+                return true
+            end
         end
-        -- under the last row of buttons (the card's edge): Cancel
-        local bt = button_table.dimen
-        if bt and bt.h and bt.h > 0 and ges.pos.y >= bt.y + bt.h then
+        if frame.dimen and not frame.dimen:contains(ges.pos) then
             closeDlg()
         end
         return true
@@ -848,9 +961,10 @@ local function openTBRPanel(hs, view, switching, reuse)
         root = reuse
         for k = #root, 1, -1 do root[k] = nil end
     else
+        -- 1.0.44: not modal (KOReader keeps modal windows above the rest, so the
+        -- screenshot dialog and other popups opened while the panel is up went under it)
         root = InputContainer:new{
             dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh },
-            modal = true,
             name = "sui_tbr_panel",
         }
     end
@@ -1050,14 +1164,16 @@ local function openTBRPanel(hs, view, switching, reuse)
         local cover
         if on_device and fp then
             cover = SH and SH.getBookCover and SH.getBookCover(fp, cover_w, cover_h)
-            if not cover and SH and SH.coverPlaceholder then
+            -- 1.0.42 (TK): a BookOrbit book just downloaded has no cover from the file
+            -- yet: BookOrbit's saved one below until KOReader has it
+            if not cover and not is_bo and SH and SH.coverPlaceholder then
                 cover = SH.coverPlaceholder(title, authors, cover_w, cover_h)
             end
         end
         -- 1.0.30: a BookOrbit book not on this device: its cover from
         -- BookOrbit's own cover cache (fetched when it isn't there yet)
-        if not cover and is_bo and not on_device and BoThumbs.path then
-            local tp = BoThumbs.path(item)
+        local tp = not cover and is_bo and BoThumbs.path and BoThumbs.path(item) or nil
+        if not cover and is_bo and (tp or not on_device) and BoThumbs.path then
             if tp then
                 local okI, ImageWidget = pcall(require, "ui/widget/imagewidget")
                 if okI then
@@ -1285,10 +1401,51 @@ local function openTBRPanel(hs, view, switching, reuse)
     }
     local edge = LineWidget:new{ dimen = Geom:new{ w = Size.border.thick, h = sh } }
     root[1] = FrameContainer:new{ bordersize = 0, padding = 0, margin = 0, frame }
+    -- 1.0.43 (TK, m51): a gear at the bottom right opens the settings window (with
+    -- OrbitShelf 2.2.17+); drawn with the panel, a bigger tap area than the icon
+    local gear, gear_tap
+    do
+        local O = package.loaded["orbitshelf_core"]
+        if type(O) == "table" and type(O.Settings) == "table" and O.Settings.OPTS and openPanelSettings then
+            local gs = Screen:scaleBySize(44)
+            local okI, IconWidget = pcall(require, "ui/widget/iconwidget")
+            local icon = okI and IconWidget:new{ icon = "appbar.settings", width = gs - Screen:scaleBySize(16),
+                height = gs - Screen:scaleBySize(16) } or nil
+            if icon then
+                local gx = px + pw - pad - gs
+                local gy = sh - pad - gs
+                gear = { x = gx, y = gy, s = gs, icon = icon }
+                local slop = Screen:scaleBySize(14)
+                gear_tap = Geom:new{ x = gx - slop, y = gy - slop, w = gs + 2 * slop, h = gs + 2 * slop }
+            end
+        end
+    end
     -- paint just the panel (and its edge line) at its side; the home stays visible beside it
     root.paintTo = function(self, bb, x, y)
         frame:paintTo(bb, x + px, y)
         edge:paintTo(bb, (side == "left") and (x + pw - Size.border.thick) or (x + px), y)
+        if gear then
+            local gx, gy, gs = x + gear.x, y + gear.y, gear.s
+            bb:paintRoundedRect(gx, gy, gs, gs, Blitbuffer.COLOR_WHITE, math.floor(gs / 2))
+            bb:paintBorder(gx, gy, gs, gs, Size.border.thick, Blitbuffer.COLOR_BLACK, math.floor(gs / 2))
+            local isz = gear.icon:getSize()
+            gear.icon:paintTo(bb, gx + math.floor((gs - isz.w) / 2), gy + math.floor((gs - isz.h) / 2))
+        end
+    end
+    -- the gear's tap comes first (before a book row under it)
+    if gear_tap then
+        local orig_handle = root.handleEvent
+        root.handleEvent = function(self, event)
+            if event and event.handler == "onGesture" then
+                local g = event.args and event.args[1]
+                if type(g) == "table" and g.ges == "tap" and g.pos and gear_tap:contains(g.pos) then
+                    close()
+                    UIManager:nextTick(function() pcall(openPanelSettings) end)
+                    return true
+                end
+            end
+            return orig_handle(self, event)
+        end
     end
     root.ges_events = {
         TapOutside = { GestureRange:new{ ges = "tap", range = root.dimen } },
@@ -1320,6 +1477,7 @@ local function openTBRPanel(hs, view, switching, reuse)
     end
     tbr_panel_open = true
     tbr_panel_root = root
+    root._sui_panel_dimen = panel_dimen -- 1.0.42: a book tap closes it with this area's refresh
     -- "full" (one flash of just the panel area) on open and close: a plain
     -- "ui" refresh left ghosts of the covers/home behind. "full" also isn't
     -- downgraded by "Avoid mandatory black flashes in UI".
@@ -1507,7 +1665,7 @@ end
 -- Returns { { id, title, authors, path }, ... } — path is set only when the file is on device.
 -- With Wi-Fi on: refresh from BookOrbit if cache is older than SOFT_TTL (like catalog Newly Added).
 -- Offline: serve cache up to BO_BOOKS_TTL, with live path checks.
-local function fetchBoEntries(cache_key, api_params, force)
+local function fetchBoEntries(cache_key, api_params, force, pre_body)
     local cache = loadBoCache(BO_BOOKS_CACHE_KEY)
     local entry = cache[cache_key]
     local age = (type(entry) == "table" and type(entry.at) == "number") and (os.time() - entry.at) or nil
@@ -1515,12 +1673,19 @@ local function fetchBoEntries(cache_key, api_params, force)
 
     -- Only the saved list (view checks): never the server
     if bo_quick and not force then
-        if type(entry) == "table" and type(entry.books) == "table" then return refreshCachedBooks(entry.books) end
+        -- 1.0.43: a list saved empty before 1.0.43 (a failed refresh emptied it) counts as
+        -- never fetched, so it's offered once more; only one BookOrbit answered empty is hidden
+        if type(entry) == "table" and type(entry.books) == "table"
+                and (#entry.books > 0 or entry.ok) then
+            return refreshCachedBooks(entry.books)
+        end
         -- never fetched yet: count it as having books, so its view is offered
         -- (opening it fetches the list)
         return { true }
     end
-    if not force and type(entry) == "table" and type(entry.books) == "table" and age then
+    -- 1.0.43: a list saved empty by a failed refresh before 1.0.43 is fetched again
+    local emptied = type(entry) == "table" and type(entry.books) == "table" and #entry.books == 0 and not entry.ok
+    if not force and not emptied and type(entry) == "table" and type(entry.books) == "table" and age then
         local ttl = wifi and BO_BOOKS_SOFT_TTL or BO_BOOKS_TTL
         if age < ttl then
             return refreshCachedBooks(entry.books)
@@ -1552,12 +1717,22 @@ local function fetchBoEntries(cache_key, api_params, force)
     end
     local on_device = onDeviceByBookId()
     local books, seen_id, page, page_size = {}, {}, 1, 100
+    local failed -- 1.0.43: BookOrbit didn't answer: the saved list stays
     for _i = 1, 1 do -- one request (up to 100 books): the panel shows a handful
         local q = {}
         for k, v in pairs(api_params or {}) do q[k] = v end
         q.page, q.size = page, page_size
-        local body = client:catalogBooks(q)
-        if not body then break end
+        -- 1.0.43: pre_body: BookOrbit's answer, already got in the background (false: none)
+        local okB, body, berr
+        if pre_body ~= nil then
+            okB, body, berr = true, pre_body or nil, "no answer"
+        else
+            okB, body, berr = pcall(client.catalogBooks, client, q)
+        end
+        if not okB or type(body) ~= "table" then
+            failed = tostring(okB and (berr or "no answer") or body)
+            break
+        end
         local items = body.items or body.books or body.entries or {}
         if type(items) ~= "table" or #items == 0 then break end
         for _i, book in ipairs(items) do
@@ -1595,7 +1770,12 @@ local function fetchBoEntries(cache_key, api_params, force)
         if #items < page_size then break end
         page = page + 1
     end
-    cache[cache_key] = { books = books, at = os.time() }
+    if failed then
+        logger.warn(TAG, "BookOrbit list", tostring(cache_key), "not refreshed (kept the saved one):", failed)
+        if type(entry) == "table" and type(entry.books) == "table" then return refreshCachedBooks(entry.books), failed end
+        return {}, failed
+    end
+    cache[cache_key] = { books = books, at = os.time(), ok = true }
     saveBoCache(BO_BOOKS_CACHE_KEY, cache)
     return books
 end
@@ -1609,12 +1789,30 @@ boAfterShow = function(hs, stale, view)
         bo_refresh_task = nil
         if not tbr_panel_open or tbr_panel_view ~= view or not tbr_panel_root then return end
         bo_refreshed_open = true
-        local ok = pcall(fetchBoEntries, stale.key, stale.params, true)
-        if ok and tbr_panel_open and tbr_panel_view == view and tbr_panel_root then
-            bo_stale = nil
-            openTBRPanel(hs, view, true, tbr_panel_root)
-            bo_stale = nil -- just refreshed: don't go round again
+        local function redraw()
+            if tbr_panel_open and tbr_panel_view == view and tbr_panel_root then
+                bo_stale = nil
+                openTBRPanel(hs, view, true, tbr_panel_root)
+                bo_stale = nil -- just refreshed: don't go round again
+            end
         end
+        -- 1.0.43 (speed): with OrbitShelf, BookOrbit is asked by its background worker, so
+        -- the panel isn't held while it answers (about half a second each open in the log)
+        local O = package.loaded["orbitshelf_core"]
+        local client = type(O) == "table" and type(O.runWorker) == "function" and boApiClient() or nil
+        if client then
+            local q = {}
+            for k, v in pairs(stale.params or {}) do q[k] = v end
+            q.page, q.size = 1, 100
+            local okW = pcall(O.runWorker, client, function() return client:catalogBooks(q) end, function(res)
+                -- saved even if the panel closed meanwhile; drawn again only if it's up
+                local ok = pcall(fetchBoEntries, stale.key, stale.params, true, type(res) == "table" and res or false)
+                if ok then redraw() end
+            end, 30)
+            if okW then return end
+        end
+        local ok = pcall(fetchBoEntries, stale.key, stale.params, true)
+        if ok then redraw() end
     end
     UIManager:scheduleIn(0.4, bo_refresh_task)
 end
@@ -1679,6 +1877,20 @@ do
         local client = boApiClient()
         if not client then return false end
         detail_busy[id] = true
+        -- 1.0.43: with OrbitShelf, its background worker: the screen isn't held while
+        -- BookOrbit answers (Trapper's wait held it about half a second)
+        local O = package.loaded["orbitshelf_core"]
+        if type(O) == "table" and type(O.runWorker) == "function" then
+            local okW = pcall(O.runWorker, client, function() return client:catalogBook(id) end, function(res)
+                detail_busy[id] = nil
+                local body = type(res) == "table" and (type(res.body) == "table" and res.body or res) or nil
+                if type(body) == "table" then
+                    details[id] = body
+                    if on_done then on_done(body) end
+                end
+            end, 30)
+            if okW then return true end
+        end
         require("ui/trapper"):wrap(function()
             local ok_run, completed, result = pcall(client.runInSubprocess, client, function()
                 return client:catalogBook(id)
@@ -1729,6 +1941,7 @@ do
         if not client then panelNote(_("Sign in to BookOrbit first.")) return end
         local UIManager = require("ui/uimanager")
         local function fail(msg)
+            logger.warn("simpleui-sidepanel " .. VERSION .. ": download failed:", tostring(id), msg)
             UIManager:show(require("ui/widget/infomessage"):new{ text = msg })
         end
         local function run()
@@ -1819,8 +2032,25 @@ do
                 })
             end)
         end
+        -- 1.0.41 (TK's log, Dec 3): with Wi-Fi off, KOReader runs the download as soon as
+        -- there's an address, often while the router is still handing one out, so it failed.
+        -- When Wi-Fi had to come on: wait until the network answers (once a second, at most
+        -- 20 s), then download. OrbitShelf's own wait when OrbitShelf is there.
+        local O = package.loaded["orbitshelf_core"]
+        if type(O) == "table" and type(O.runWhenOnline) == "function" then return O.runWhenOnline(run) end
         local okN, NetworkMgr = pcall(require, "ui/network/manager")
-        if okN and NetworkMgr.runWhenConnected then NetworkMgr:runWhenConnected(run) else run() end
+        if not (okN and NetworkMgr.runWhenConnected) then return run() end
+        local okC, connected = pcall(NetworkMgr.isConnected, NetworkMgr)
+        if okC and connected then return run() end
+        NetworkMgr:runWhenConnected(function()
+            local tries = 0
+            local function check()
+                tries = tries + 1
+                local okO, online = pcall(NetworkMgr.isOnline, NetworkMgr)
+                if (okO and online) or tries >= 20 then run() else UIManager:scheduleIn(1, check) end
+            end
+            UIManager:scheduleIn(1, check)
+        end)
     end
 
     function BoThumbs.fetch(hs, view, on_done)
@@ -2132,45 +2362,249 @@ local function buildMenu()
             or tostring(v)
     end
 
-    local items = {
-            -- 1. Enable Panel: checkmark when on; open submenu to pick side or turn off
-            { text_func = function()
-                  local side = cfg.tbr_panel
-                  if side == "off" then return _("Panel: Off") end
-                  if side == "left" then return _("Panel: Left edge") end
-                  return _("Panel: Right edge")
+    -- 1.0.43 (TK, m49): the settings in groups, A to Z with Help last, switches first:
+    -- BookOrbit, On This Device, Panel, Help. With OrbitShelf installed they open in its
+    -- settings window (its look, stays open until ✕); without it, KOReader's menu, same groups.
+    local function boCount(id)
+        local n = 0
+        for _i, b in ipairs(boQuick(boCollList, id)) do
+            if type(b) == "table" and type(b.path) == "string" and b.path ~= "" then n = n + 1 end
+        end
+        return n
+    end
+    local function refreshListsNow()
+        local InfoMessage = require("ui/widget/infomessage")
+        local UIManager = require("ui/uimanager")
+        if not isWifiOn() then
+            UIManager:show(InfoMessage:new{ text = _("Turn Wi-Fi on first."), timeout = 2 })
+            return
+        end
+        local busy = InfoMessage:new{ text = _("Getting your BookOrbit lists…") }
+        UIManager:show(busy)
+        UIManager:forceRePaint()
+        local done, failed = 0, 0
+        local function one(key, params)
+            local res = { pcall(fetchBoEntries, key, params, true) }
+            if res[1] and res[3] == nil then done = done + 1 else failed = failed + 1 end
+        end
+        if cfg.bo_show_new then one("new", { sort = "recently_added" }) end
+        for _i, e in ipairs(cfg.bo_colls or {}) do
+            if type(e) == "table" and e.id then one("coll:" .. tostring(e.id), { collectionId = tonumber(e.id) or e.id }) end
+        end
+        if cfg.history_source == "bookorbit" then one("history", { sort = "recently_read" }) end
+        UIManager:close(busy)
+        local msg
+        if done + failed == 0 then
+            msg = _("No BookOrbit lists are ticked.")
+        elseif failed == 0 then
+            msg = string.format(_("%d BookOrbit lists refreshed."), done)
+        else
+            msg = string.format(_("%d refreshed, %d couldn't be reached (their saved lists are kept)."), done, failed)
+        end
+        UIManager:show(InfoMessage:new{ text = msg, timeout = 3 })
+    end
+    local function refreshNames(touchmenu_instance)
+        local InfoMessage = require("ui/widget/infomessage")
+        local UIManager = require("ui/uimanager")
+        local list2, err = fetchBoCollections()
+        if not list2 then
+            UIManager:show(InfoMessage:new{
+                text = _("Could not load BookOrbit collections.")
+                    .. (err and ("\n" .. tostring(err)) or ""),
+                timeout = 3,
+            })
+            return
+        end
+        local ids = {}
+        for _i, e in ipairs(list2) do ids[tostring(e.id)] = e end
+        local kept = {}
+        for _i, e in ipairs(cfg.bo_colls or {}) do
+            local hit = ids[tostring(e and e.id)]
+            if hit then kept[#kept + 1] = { id = hit.id, title = hit.title } end
+        end
+        cfg.bo_colls = kept
+        clampOpensToSetting()
+        saveConfig()
+        UIManager:show(InfoMessage:new{
+            text = string.format(_("Loaded %d BookOrbit collections."), #list2),
+            timeout = 2,
+        })
+        if touchmenu_instance and touchmenu_instance.updateItems then
+            touchmenu_instance:updateItems()
+        end
+    end
+
+    local function bookOrbitGroup()
+        local rows = {
+            { text = _("Newly Added"),
+              help_text = _("BookOrbit's Newly Added as a panel view."),
+              checked_func = function() return cfg.bo_show_new == true end,
+              keep_menu_open = true,
+              callback = function()
+                  cfg.bo_show_new = not cfg.bo_show_new
+                  if cfg.bo_show_new then pcall(boNewList) end
+                  clampOpensToSetting()
+                  saveConfig()
+              end },
+        }
+        local list = loadBoCache(BO_COLLS_CACHE_KEY)
+        if #list == 0 then
+            rows[#rows + 1] = { text = _("No collections saved yet: Refresh Collection Names"), enabled = false }
+        else
+            for _i, entry in ipairs(list) do
+                local id, title = entry.id, entry.title or tostring(entry.id)
+                rows[#rows + 1] = {
+                    text_func = function()
+                        if not isBoPicked(id) then return title end
+                        local n = boCount(id)
+                        return n > 0 and (title .. " · " .. (n == 1 and _("1 book") or string.format(_("%d books"), n))) or title
+                    end,
+                    help_text = _("A BookOrbit collection as a panel view (its books on this Kobo)."),
+                    checked_func = function() return isBoPicked(id) end,
+                    keep_menu_open = true,
+                    callback = function()
+                        local cur, out, found = cfg.bo_colls or {}, {}, false
+                        for _j, e in ipairs(cur) do
+                            if type(e) == "table" and (tonumber(e.id) or e.id) == (tonumber(id) or id) then
+                                found = true
+                            else
+                                out[#out + 1] = e
+                            end
+                        end
+                        if not found then
+                            out[#out + 1] = { id = id, title = title }
+                            pcall(fetchBoEntries, "coll:" .. tostring(id), { collectionId = id }, true)
+                        end
+                        cfg.bo_colls = out
+                        clampOpensToSetting()
+                        saveConfig()
+                    end,
+                }
+            end
+        end
+        rows[#rows].separator = true
+        rows[#rows + 1] = {
+            text_func = function()
+                return string.format(_("History From: %s"), cfg.history_source == "bookorbit" and _("BookOrbit") or _("Device"))
+            end,
+            help_text = _("History icon in the panel: Device = KOReader reading history on this device; BookOrbit = recently read from your BookOrbit library."),
+            sub_item_table = {
+                { text = _("Device"), radio = true,
+                  checked_func = function() return cfg.history_source ~= "bookorbit" end,
+                  callback = function() cfg.history_source = "device" saveConfig() end },
+                { text = _("BookOrbit"), radio = true,
+                  checked_func = function() return cfg.history_source == "bookorbit" end,
+                  callback = function()
+                      cfg.history_source = "bookorbit"
+                      if type(boHistoryList) == "function" then pcall(boHistoryList) end
+                      saveConfig()
+                  end },
+            },
+        }
+        rows[#rows + 1] = {
+            text = _("Refresh Lists Now"),
+            help_text = _("Gets Newly Added and every ticked collection from BookOrbit again (Wi-Fi on). A list BookOrbit doesn't answer for keeps what was saved."),
+            keep_menu_open = true,
+            callback = function() refreshListsNow() end,
+        }
+        rows[#rows + 1] = {
+            text = _("Refresh Collection Names"),
+            help_text = _("Gets the names of your BookOrbit collections again, after adding or renaming one on the server."),
+            keep_menu_open = true,
+            callback = function(tmi) refreshNames(tmi) end,
+        }
+        return rows
+    end
+
+    local function deviceGroup()
+        local rows = {
+            { text = _("To Be Read"),
+              checked_func = function() return cfg.tbr_panel_show_tbr ~= false end,
+              keep_menu_open = true,
+              callback = function()
+                  cfg.tbr_panel_show_tbr = not (cfg.tbr_panel_show_tbr ~= false)
+                  clampOpensToSetting()
+                  saveConfig()
+              end },
+            { text = _("Newly Added"),
+              help_text = _("The newest books on this Kobo."),
+              checked_func = function() return cfg.tbr_panel_show_new ~= false end,
+              keep_menu_open = true,
+              callback = function()
+                  cfg.tbr_panel_show_new = not (cfg.tbr_panel_show_new ~= false)
+                  clampOpensToSetting()
+                  saveConfig()
               end,
-              help_text = _("Swipe in from the home screen edge to open the panel. Tick means it is on; open this item to choose left, right, or off. Off turns the edge swipe off; the \"SimpleUI Side Panel\" gesture action (KOReader's Gestures) still opens it, on home, the library, Project: Title and Bookshelf, not in a book."),
+              separator = true },
+        }
+        local names = allCollectionNames()
+        if #names == 0 then
+            rows[#rows + 1] = { text = _("No other collections yet"), enabled = false }
+        else
+            for _i, name in ipairs(names) do
+                rows[#rows + 1] = {
+                    text = collLabel(name),
+                    help_text = _("A KOReader collection as a panel view (shown once it has books)."),
+                    checked_func = function() return isCollPicked(name) end,
+                    keep_menu_open = true,
+                    callback = function()
+                        local list, out, found = cfg.tbr_panel_colls or {}, {}, false
+                        for _j, n in ipairs(list) do
+                            if n == name then found = true else out[#out + 1] = n end
+                        end
+                        if not found then out[#out + 1] = name end
+                        cfg.tbr_panel_colls = out
+                        clampOpensToSetting()
+                        saveConfig()
+                    end,
+                }
+            end
+        end
+        return rows
+    end
+
+    local function panelGroup()
+        local EDGE = { right = _("Right Edge"), left = _("Left Edge") }
+        return {
+            { text_func = function()
+                  if cfg.tbr_panel == "off" then return _("Edge Swipe") end
+                  return string.format(_("Edge Swipe: %s"), EDGE[cfg.tbr_panel] or EDGE.right)
+              end,
+              help_text = _("Swipe in from the home screen edge to open the panel. Off turns the edge swipe off; the \"SimpleUI Side Panel\" gesture action (KOReader's Gestures) still opens it, on home, the library, Project: Title and Bookshelf, not in a book."),
               checked_func = function() return cfg.tbr_panel ~= "off" end,
-              -- Tap the row (not only the check) opens the side picker
+              -- the switch: off, or back to the edge it was on
+              callback = function()
+                  if cfg.tbr_panel == "off" then
+                      cfg.tbr_panel = cfg.tbr_panel_edge == "left" and "left" or "right"
+                  else
+                      cfg.tbr_panel_edge = cfg.tbr_panel
+                      cfg.tbr_panel = "off"
+                  end
+                  saveConfig()
+              end,
               sub_item_table = {
                   edgeItem(_("Right Edge"), "right"),
                   edgeItem(_("Left Edge"), "left"),
                   edgeItem(_("Off"), "off"),
-              },
-              separator = true },
-
-            -- 2. Swipe Zone
+              } },
             { text_func = function()
                   local names = { wide = _("Wide"), narrow = _("Narrow"), edge = _("Edge Only") }
                   return string.format(_("Swipe Zone: %s"), names[cfg.tbr_edge] or names.narrow)
               end,
               help_text = _("How close to the screen edge a swipe must start to open the panel (on SimpleUI home)."),
               sub_item_table_func = function()
-                  local items = {}
+                  local rows = {}
                   for _i, opt in ipairs({ {"wide", _("Wide")}, {"narrow", _("Narrow")}, {"edge", _("Edge Only")} }) do
-                      items[#items + 1] = {
+                      rows[#rows + 1] = {
                           text = opt[2], radio = true,
                           checked_func = function() return cfg.tbr_edge == opt[1] end,
                           callback = function() cfg.tbr_edge = opt[1]; saveConfig() end,
                       }
                   end
-                  return items
+                  return rows
               end },
-
-            -- 3. Panel Opens To
             { text_func = function()
-                  return string.format(_("Panel Opens To: %s"), opensToLabel())
+                  return string.format(_("Opens To: %s"), opensToLabel())
               end,
               help_text = _("Which list the panel shows when you open it. Last View reopens wherever you left off."),
               sub_item_table_func = function()
@@ -2181,226 +2615,87 @@ local function buildMenu()
                           callback = function() cfg.tbr_panel_view = value; saveConfig() end,
                       }
                   end
-                  local items = {}
-                  if cfg.tbr_panel_show_tbr ~= false then
-                      items[#items + 1] = opt(_("To Be Read"), "tbr")
-                  end
+                  local rows = {}
+                  if cfg.tbr_panel_show_tbr ~= false then rows[#rows + 1] = opt(_("To Be Read"), "tbr") end
                   for _i, name in ipairs(cfg.tbr_panel_colls or {}) do
-                      items[#items + 1] = opt(collLabel(name), "coll:" .. name)
+                      rows[#rows + 1] = opt(collLabel(name), "coll:" .. name)
                   end
                   if bookOrbitInstalled() then
                       for _i, e in ipairs(cfg.bo_colls or {}) do
                           if type(e) == "table" and e.id then
-                              items[#items + 1] = opt(e.title or tostring(e.id), "bo:" .. tostring(e.id))
+                              rows[#rows + 1] = opt(e.title or tostring(e.id), "bo:" .. tostring(e.id))
                           end
                       end
-                      if cfg.bo_show_new then
-                          items[#items + 1] = opt(_("BookOrbit Newly Added"), "bo:new")
-                      end
+                      if cfg.bo_show_new then rows[#rows + 1] = opt(_("BookOrbit Newly Added"), "bo:new") end
                   end
-                  if cfg.tbr_panel_show_new ~= false then
-                      items[#items + 1] = opt(_("Newly Added (device)"), "new")
-                  end
-                  items[#items + 1] = opt(_("History"), "history")
-                  items[#items + 1] = opt(_("Last View"), "last")
-                  if #items == 0 then
-                      items[1] = { text = _("No views enabled"), enabled = false }
-                  end
-                  return items
-              end,
-              separator = true },
-
-            -- History source (item omitted when BookOrbit is not installed)
-            { text_func = function()
-                  local src = cfg.history_source == "bookorbit" and _("BookOrbit") or _("Device")
-                  return string.format(_("History: %s"), src)
-              end,
-              help_text = _("History icon in the panel: Device = KOReader reading history on this device; BookOrbit = recently read from your BookOrbit library."),
-              enabled_func = function() return bookOrbitInstalled() end,
-              sub_item_table_func = function()
-                  return {
-                      {
-                          text = _("Device"),
-                          radio = true,
-                          checked_func = function() return cfg.history_source ~= "bookorbit" end,
-                          callback = function()
-                              cfg.history_source = "device"
-                              saveConfig()
-                          end,
-                      },
-                      {
-                          text = _("BookOrbit"),
-                          radio = true,
-                          checked_func = function() return cfg.history_source == "bookorbit" end,
-                          callback = function()
-                              cfg.history_source = "bookorbit"
-                              if type(boHistoryList) == "function" then pcall(boHistoryList) end
-                              saveConfig()
-                          end,
-                      },
-                  }
+                  if cfg.tbr_panel_show_new ~= false then rows[#rows + 1] = opt(_("Newly Added (device)"), "new") end
+                  rows[#rows + 1] = opt(_("History"), "history")
+                  rows[#rows + 1] = opt(_("Last View"), "last")
+                  return rows
               end },
+        }
+    end
 
-            -- 4. Local Collections (+ which local views appear in the panel)
-            { text_func = function()
-                  local n = #(cfg.tbr_panel_colls or {})
-                  local parts = {}
-                  if cfg.tbr_panel_show_tbr ~= false then parts[#parts + 1] = _("TBR") end
-                  if cfg.tbr_panel_show_new ~= false then parts[#parts + 1] = _("New") end
-                  if n > 0 then parts[#parts + 1] = string.format(_("%d coll"), n) end
-                  local suffix = #parts > 0 and (" · " .. table.concat(parts, ", ")) or ""
-                  return _("Local Collections") .. suffix
-              end,
-              help_text = _("Choose which on-device lists appear when you swipe in the panel: To Be Read, Newly Added, and any KOReader collections you pick."),
-              sub_item_table_func = function()
-                  local items = {
-                      { text = _("To Be Read"),
-                        checked_func = function() return cfg.tbr_panel_show_tbr ~= false end,
-                        keep_menu_open = true,
-                        callback = function()
-                            cfg.tbr_panel_show_tbr = not (cfg.tbr_panel_show_tbr ~= false)
-                            clampOpensToSetting()
-                            saveConfig()
-                        end },
-                      { text = _("Newly Added (device)"),
-                        checked_func = function() return cfg.tbr_panel_show_new ~= false end,
-                        keep_menu_open = true,
-                        callback = function()
-                            cfg.tbr_panel_show_new = not (cfg.tbr_panel_show_new ~= false)
-                            clampOpensToSetting()
-                            saveConfig()
-                        end,
-                        separator = true },
-                  }
-                  local names = allCollectionNames()
-                  if #names == 0 then
-                      items[#items + 1] = { text = _("No other collections yet"), enabled = false }
-                  else
-                      for _i, name in ipairs(names) do
-                          items[#items + 1] = {
-                              text = collLabel(name),
-                              checked_func = function() return isCollPicked(name) end,
-                              keep_menu_open = true,
-                              callback = function()
-                                  local list, out, found = cfg.tbr_panel_colls or {}, {}, false
-                                  for _j, n in ipairs(list) do
-                                      if n == name then found = true else out[#out + 1] = n end
-                                  end
-                                  if not found then out[#out + 1] = name end
-                                  cfg.tbr_panel_colls = out
-                                  clampOpensToSetting()
-                                  saveConfig()
-                              end,
-                          }
-                      end
-                  end
-                  return items
-              end },
-
-            -- 5. BookOrbit Collections (disabled / hidden when plugin missing)
-            { text_func = function()
-                  local n = #(cfg.bo_colls or {})
-                  local parts = {}
-                  if cfg.bo_show_new then parts[#parts + 1] = _("New") end
-                  if n > 0 then parts[#parts + 1] = string.format(_("%d coll"), n) end
-                  local suffix = #parts > 0 and (" · " .. table.concat(parts, ", ")) or ""
-                  return _("BookOrbit Collections") .. suffix
-              end,
-              enabled_func = function() return bookOrbitInstalled() end,
-              help_text = _("BookOrbit lists in the panel. Only books already on this device are shown. Use Refresh List after signing in or adding collections on the server."),
-              sub_item_table_func = function()
-                  local items = {
-                      { text = _("BookOrbit Newly Added"),
-                        checked_func = function() return cfg.bo_show_new == true end,
-                        keep_menu_open = true,
-                        callback = function()
-                            cfg.bo_show_new = not cfg.bo_show_new
-                            if cfg.bo_show_new then pcall(boNewList) end
-                            clampOpensToSetting()
-                            saveConfig()
-                        end,
-                        separator = true },
-                  }
-                  local list = loadBoCache(BO_COLLS_CACHE_KEY)
-                  if #list == 0 then
-                      items[#items + 1] = { text = _("No Collections Cached — Tap Refresh"), enabled = false }
-                  else
-                      for _i, entry in ipairs(list) do
-                          local id, title = entry.id, entry.title or tostring(entry.id)
-                          items[#items + 1] = {
-                              text = title,
-                              checked_func = function() return isBoPicked(id) end,
-                              keep_menu_open = true,
-                              callback = function()
-                                  local cur, out, found = cfg.bo_colls or {}, {}, false
-                                  for _j, e in ipairs(cur) do
-                                      if type(e) == "table" and (tonumber(e.id) or e.id) == (tonumber(id) or id) then
-                                          found = true
-                                      else
-                                          out[#out + 1] = e
-                                      end
-                                  end
-                                  if not found then
-                                      out[#out + 1] = { id = id, title = title }
-                                      pcall(fetchBoEntries, "coll:" .. tostring(id), { collectionId = id }, true)
-                                  end
-                                  cfg.bo_colls = out
-                                  clampOpensToSetting()
-                                  saveConfig()
-                              end,
-                          }
-                      end
-                  end
-                  items[#items + 1] = {
-                      text = _("Refresh List"),
-                      callback = function(touchmenu_instance)
-                          local InfoMessage = require("ui/widget/infomessage")
-                          local UIManager = require("ui/uimanager")
-                          local list2, err = fetchBoCollections()
-                          if not list2 then
-                              UIManager:show(InfoMessage:new{
-                                  text = _("Could not load BookOrbit collections.")
-                                      .. (err and ("\n" .. tostring(err)) or ""),
-                                  timeout = 3,
-                              })
-                              return
-                          end
-                          local ids = {}
-                          for _i, e in ipairs(list2) do ids[tostring(e.id)] = e end
-                          local kept = {}
-                          for _i, e in ipairs(cfg.bo_colls or {}) do
-                              local hit = ids[tostring(e and e.id)]
-                              if hit then kept[#kept + 1] = { id = hit.id, title = hit.title } end
-                          end
-                          cfg.bo_colls = kept
-                          clampOpensToSetting()
-                          saveConfig()
-                          UIManager:show(InfoMessage:new{
-                              text = string.format(_("Loaded %d BookOrbit collections."), #list2),
-                              timeout = 2,
-                          })
-                          if touchmenu_instance and touchmenu_instance.updateItems then
-                              touchmenu_instance:updateItems()
-                          end
-                      end,
-                  }
-                  return items
-              end },
-    }
-
-    -- Drop BookOrbit-only entries when the plugin is not installed
-    local out = {}
-    for _i, item in ipairs(items) do
-        local needs_bo = item.enabled_func == bookOrbitInstalled
-        if needs_bo and not bookOrbitInstalled() then
-            -- skip
-        else
-            out[#out + 1] = item
+    local function helpGroup()
+        local InfoMessage = require("ui/widget/infomessage")
+        local UIManager = require("ui/uimanager")
+        local function page(t, body)
+            return { text = t, keep_menu_open = true,
+                callback = function() UIManager:show(InfoMessage:new{ text = body }) end }
         end
+        return {
+            page(_("Using The Panel"), _("Swipe in from the edge of SimpleUI's home screen (Panel › Edge Swipe) to open it. Swipe left or right inside it for the next list. Tap a book for its popup, hold it for OrbitShelf's Book Page when OrbitShelf is installed.")),
+            page(_("BookOrbit Lists"), _("Newly Added and the collections you tick under BookOrbit show as views. A view is refreshed from BookOrbit when you open it with Wi-Fi on (or with Refresh Lists Now). If BookOrbit doesn't answer, the saved list is kept. A collection with no books on this Kobo isn't shown.")),
+            { text = string.format(_("SimpleUI Side Panel %s"), VERSION), enabled = false },
+        }
+    end
+
+    local function groups()
+        local out = {}
+        if bookOrbitInstalled() then
+            out[#out + 1] = { text = _("BookOrbit"), help_text = _("BookOrbit lists in the panel."), sub_item_table = bookOrbitGroup() }
+        end
+        out[#out + 1] = { text = _("On This Device"), help_text = _("This Kobo's own lists in the panel."), sub_item_table = deviceGroup() }
+        out[#out + 1] = { text = _("Panel"), help_text = _("The edge swipe and where the panel opens."), sub_item_table = panelGroup() }
+        out[#out + 1] = { text = _("Help"), sub_item_table = helpGroup() }
+        return out
+    end
+
+    -- OrbitShelf's settings window when it's there (2.2.17+: it takes our title), else
+    -- KOReader's menu with the same groups. Decided on the tap, not when the menu is made:
+    -- patches (and the Add-ons menu) are set up before plugins like OrbitShelf load.
+    local function windowReady()
+        local O = package.loaded["orbitshelf_core"]
+        if type(O) ~= "table" then return nil end
+        if type(O.Settings) ~= "table" then pcall(require, "orbitshelf_settings") end
+        if type(O.Settings) == "table" and O.Settings.OPTS and type(O.Settings.show) == "function" then return O end
+        return nil
     end
     return {
         text = _("SimpleUI Side Panel"),
-        sub_item_table = out,
+        keep_menu_open = true,
+        callback = function(touchmenu_instance)
+            local O = windowReady()
+            if not O then
+                -- KOReader's menu: the groups as this entry's page
+                if touchmenu_instance and type(touchmenu_instance.onMenuSelect) == "function" then
+                    touchmenu_instance:onMenuSelect({ text = _("SimpleUI Side Panel"), sub_item_table = groups() })
+                end
+                return
+            end
+            if touchmenu_instance and type(touchmenu_instance.closeMenu) == "function" then
+                pcall(touchmenu_instance.closeMenu, touchmenu_instance)
+            end
+            require("ui/uimanager"):nextTick(function()
+                local ok, shown = pcall(O.Settings.show, groups, { title = _("Side Panel"), version = VERSION })
+                if not ok or shown == false then
+                    -- 1.0.43: said, not silent: what went wrong goes to crash.log
+                    logger.warn(TAG, "settings window didn't open:", tostring(shown))
+                    require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+                        text = _("The Side Panel's settings window didn't open. crash.log has why."), timeout = 3 })
+                end
+            end)
+        end,
     }
 end
 
@@ -2417,6 +2712,11 @@ local function addToOrder(order_mod)
         if type(v) == "string" and v:find("^%-%-%-") then pos = i break end
     end
     table.insert(order.tools, pos, "simpleui_sidepanel")
+end
+
+openPanelSettings = function()
+    local item = buildMenu()
+    if type(item) == "table" and type(item.callback) == "function" then item.callback(nil) end
 end
 
 local function lazyMenu()

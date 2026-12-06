@@ -3,6 +3,35 @@
 Newest first. Moved here from the patch in 1.0.37 (old entries unchanged; they had no dates).
 
 
+## 1.0.44 (2026-12-05)
+
+- A screenshot taken while the panel is open shows its "Screenshot saved" window on top again (it opened behind the panel, which had to be closed first). The same goes for any other popup that opens while the panel is up.
+- The file's header Version line said 1.0.42; it says the right version again.
+
+## 1.0.43 (2026-12-05)
+
+- Settings made over (TK, m49): four groups, A to Z with Help last, switches first. **BookOrbit**: Newly Added and each collection as a switch, with how many of its books are on this Kobo; History From; **Refresh Lists Now** (new: gets Newly Added, every ticked collection and BookOrbit History again); Refresh Collection Names (was Refresh List). **On This Device** (was Local Collections): To Be Read, Newly Added, your KOReader collections. **Panel**: Edge Swipe (a switch, plus which edge; switching it back on goes back to the edge it was on), Swipe Zone, Opens To (was Panel Opens To). **Help**: how the panel and the BookOrbit lists work. With OrbitShelf 2.2.17+ installed they open in OrbitShelf's settings window (stays open until ✕); without it, KOReader's menu with the same groups. Saved settings unchanged.
+- A BookOrbit collection no longer disappears from the panel when a refresh fails: if BookOrbit doesn't answer (a timeout, Wi-Fi dropping) the saved list is kept (it used to be saved empty, and an empty collection is hidden, with nothing to bring it back). A failed refresh is written to crash.log. A collection emptied that way before 1.0.43 is offered again, and opening it (Wi-Fi on) gets its books back instead of showing the empty saved list.
+- A book's popup gets BookOrbit's details (format, size) through OrbitShelf's background worker when OrbitShelf is installed, so the screen isn't held about half a second while BookOrbit answers.
+- Every BookOrbit collection you tick has its page in the panel, even when its list is empty (an empty one was hidden, so one empty answer from BookOrbit took the page away).
+- A gear at the panel's bottom right (TK, m51) opens its settings window, with OrbitShelf 2.2.17+ installed.
+- Faster: with OrbitShelf installed, a BookOrbit list's refresh when the panel opens runs in OrbitShelf's background worker, so the panel isn't held about half a second while BookOrbit answers (the list is drawn again when it's in).
+- Which settings (OrbitShelf's window or KOReader's menu) is decided when you tap SimpleUI Side Panel, not when the menu is made (patches and the Add-ons menu are set up before OrbitShelf loads, so it always fell back to KOReader's menu).
+- If the settings window can't open, a note says so and crash.log has why.
+
+## 1.0.42 (2026-12-04)
+
+- A book's popup looks like OrbitShelf's now. With OrbitShelf installed (and Use BookOrbit on), tapping a BookOrbit book opens OrbitShelf's own book sheet, the one its shelves use: Get it (Download, or Add To Queue with Wi-Fi off; Open / Continue Reading and Remove for a book on the device), This book (Book Page, Description, Open In BookOrbit) and More (Collection, Reading Status, Manage Downloads), in OrbitShelf's Popup Style, Colour and flashes. At the top: the cover, the title and author, the year · format · size, and a short description. Remove From To Be Read / a collection is under More.
+- Without OrbitShelf (and for books that aren't BookOrbit's): the panel draws the same kind of sheet itself, in black and white: Get it and This book with pill buttons, Cancel at the bottom.
+- The download button always says Download (it said "Download EPUB" only once BookOrbit's details had come in); the format and size are on the info line.
+- BookOrbit's details (format and size) are asked for after the popup is on screen, only for a book not on the device, and the popup is drawn again in place without flashes (it held the screen about half a second and flashed several times).
+- Tapping a book no longer leaves the top of the panel on screen above the popup (most often with Wi-Fi off).
+- A BookOrbit book just downloaded shows BookOrbit's cover in the panel until KOReader has the cover from the file (was a placeholder).
+
+## 1.0.41 (2026-12-03)
+
+- Downloading a BookOrbit book from the panel with Wi-Fi off: Wi-Fi comes on and the download waits until the network actually answers (up to 20 s) instead of starting the moment there's an address, when it failed ("Couldn't download it"). Uses OrbitShelf's same wait when OrbitShelf is installed. Failed downloads are written to crash.log.
+
 ## 1.0.40 (2026-11-27)
 
 - With OrbitShelf's Use BookOrbit off, BookOrbit's Newly Added view shows this device's Newly Added (was To Be Read); a BookOrbit list still shows To Be Read, and History shows this device's.

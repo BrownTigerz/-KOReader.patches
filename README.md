@@ -21,12 +21,12 @@ All patches work independently and together. If one fails to attach (for example
 | Patch | File | Requires | Version |
 |---|---|---|---|
 | [SimpleUI Tweaks](#simpleui-tweaks) | `2-simpleui-tweaks.lua` | simpleui.koplugin | 2.16.6 |
-| [SimpleUI Side Panel](#simpleui-side-panel) | `2-simpleui-sidepanel.lua` | simpleui.koplugin | 1.0.40 |
+| [SimpleUI Side Panel](#simpleui-side-panel) | `2-simpleui-sidepanel.lua` | simpleui.koplugin | 1.0.44 |
 | [Reading Log Tweaks](#reading-log-tweaks) | `2-readinglog-tweaks.lua` | [readinglog.koplugin](https://github.com/stevenzamora1/reading-log) 1.4+ | 2.10.1 |
 | [Critter phrases](#simpleui-tweaks) | `critter-phrases.lua` | SimpleUI Tweaks, Reading Log Tweaks, Quick Shelf | 1.2.0 |
 | [Add-ons menu](#add-ons-menu) | `2-tweaks-menu.lua` | none | 1.2.0 |
 | [Patch Backup & Restore](#patch-backup--restore) | `2-backup-patches.lua` | zip-capable KOReader build (2024+) | 3.2.1 |
-| [Debugging Menu](#debugging-menu) | `2-debugging-menu.lua` | Add-ons menu | 1.5.0 |
+| [Debugging Menu](#debugging-menu) | `2-debugging-menu.lua` | Add-ons menu | 1.6.0 |
 | [Network Tweaks](#network-tweaks) | `2-network-tweaks.lua` | Kobo or Kindle for background connect | 1.13.1 |
 | [ShelfSync Tweaks](#shelfsync-tweaks) | `2-shelfsync-tweaks.lua` | ShelfSync | 1.14.3 |
 | [ReadMastery Notify](#readmastery-notify) | `2-ReadMastery-notify.lua` | ReadMastery | 1.0.6 |
@@ -40,7 +40,7 @@ All patches work independently and together. If one fails to attach (for example
 | [QuickMenu Toggle State](#quickmenu-toggle-state) | `2-quickmenu-toggle-state.lua` | none | 1.0.5 |
 | [List Rating Progress](#list-rating-progress) | `2-list-rating-progress.lua` | none | 1.0.0 |
 | [Screenshot Timer](#screenshot-timer) | `2-screenshot-timer.lua` | none | 1.0.0 |
-| [Test Mode](#test-mode) | `debug/2-zz-test-mode.lua` | none (holds back ShelfSync, BookOrbit, Progress sync, Statistics, ReadMastery, SimpleUI when installed) | 1.0.2 |
+| [Test Mode](#test-mode) | `debug/2-zz-test-mode.lua` | none (holds back ShelfSync, BookOrbit, Progress sync, Statistics, ReadMastery, SimpleUI when installed) | 1.0.4 |
 | [Custom Quotes for SimpleUI](#custom-quotes-for-simpleui) | `Quotes.lua` | simpleui.koplugin | 1.0.0 |
 | [BookOrbit Tweaks](#bookorbit-tweaks) | `2-bookorbit-tweaks.lua` | bookorbit.koplugin | 2.17.1 |
 | [OrbitShelf Tweaks](#orbitshelf-tweaks) | ~~`2-orbitshelf-tweaks.lua`~~ | bookshelf.koplugin + bookorbit.koplugin | discontinued |
@@ -120,13 +120,13 @@ Download: [critters.zip](critters.zip) — extract to `koreader/settings/simpleu
 
 The edge-swipe panel for the SimpleUI home screen, split out of SimpleUI Tweaks in 2.14.6. Swipe in from the right (or left) edge for your To Be Read list, KOReader collections, newly added books, history, and BookOrbit views; tap a book to open it, hold it to remove it. History leaves out books you've hidden from the reading history in SimpleUI 3.1.0. Pick the edge or turn it off, and set how close to the edge the swipe has to start, so ordinary swipes don't open it by accident.
 
-Settings: Tools → SimpleUI Side Panel.
+Settings: Tools → SimpleUI Side Panel (1.0.43): four groups, **BookOrbit** (Newly Added and each collection as a switch with how many of its books are on this Kobo, History From, **Refresh Lists Now**, Refresh Collection Names), **On This Device** (To Be Read, Newly Added, your KOReader collections), **Panel** (Edge Swipe, Swipe Zone, Opens To) and **Help**. With OrbitShelf 2.2.17+ installed they open in OrbitShelf's settings window (also from the ⚙ at the panel's bottom right); without it, in KOReader's menu.
 
-**Open it with a gesture** (1.0.34+): KOReader's Gestures has a **SimpleUI Side Panel** action in the **File browser** section (pick a gesture, then File browser › SimpleUI Side Panel). It opens the panel on SimpleUI home, the library, Project: Title and Bookshelf, sliding in over whatever is showing; it does nothing in a book. To open it only with your gesture, set **Panel** to **Off**: that turns the edge swipe off and the gesture still works (the panel opens on the right).
+**Open it with a gesture** (1.0.34+): KOReader's Gestures has a **SimpleUI Side Panel** action in the **File browser** section (pick a gesture, then File browser › SimpleUI Side Panel). It opens the panel on SimpleUI home, the library, Project: Title and Bookshelf, sliding in over whatever is showing; it does nothing in a book. To open it only with your gesture, turn **Panel › Edge Swipe** off: that turns the edge swipe off and the gesture still works (the panel opens on the right).
 
 If you used the panel inside SimpleUI Tweaks, your panel settings carry over.
 
-**Tap a book:** a small window shows its cover, title, author, status and a short description, with **Open**, **Open In BookOrbit** (when it's a BookOrbit book) and **Cancel**, so a stray tap never opens a book. Reading Log Tweaks can use the same window (Compact Book Detail).
+**Tap a book** (1.0.42): a sheet from the bottom, in OrbitShelf's look, shows its cover, title, author, year · format · size and a short description, with **Get it** (Download / Open / Continue Reading, Remove From Device) and **This book** (Book Page, Open In BookOrbit), and **Cancel**, so a stray tap never opens a book. With OrbitShelf installed, a BookOrbit book opens OrbitShelf's own book sheet instead (the Queue with Wi-Fi off, Description, Collection, Reading Status, Manage Downloads, in OrbitShelf's Popup Style and Colour). Reading Log Tweaks can use the same window (Compact Book Detail).
 
 **BookOrbit views are instant:** opening and swiping the panel never waits on the BookOrbit server. The list shows from what's saved, and when it's more than 30 minutes old (and Wi-Fi is on) it refreshes in the background and redraws in place, at most once per panel open (the view you stop on); views you swipe to after that show their saved list. A pending refresh is cancelled when the panel closes or the device sleeps.
 
@@ -251,16 +251,14 @@ Needs a KOReader build with zip support (`ffi/archiver`, 2024+).
 
 Adds **Add-ons → Debugging** (file browser only): one place to switch diagnostic patches on and off and tidy their logs. Your diagnostic patches are never edited.
 
-- **Turn Off All Debug** (top of the menu, shows how many are on): switches every diagnostic off, plus the debug switches inside patches and plugins: OrbitShelf's **Diagnostics**, and any patch that lists its own (debug switch contract v1: `package.loaded.debug_switches[id] = { label, is_on, off }`). Those go off straight away; diagnostics after a restart (asked once). One note says what went off, then it asks to restart. With the Test Mode patch on it asks first: **Turn Off Test Mode Too** (the patch is switched off as well, Test Mode itself off first) or **Keep Test Mode** (debug off, the patch stays on).
-- **Test Mode Patch** (with `2-zz-test-mode.lua`): its own switch at the bottom, moved between `patches/` and `patches/debug/` like a diagnostic (after a restart). Not part of All on/off. Switching it off while Test Mode is on turns Test Mode off first, so its Reset Test Books question comes up.
-- **Test Mode menu** (Test Mode 1.0.2+): while the Test Mode patch is running, its menu (on/off, Reset Test Books) sits at the top, above Turn Off All Debug, instead of in Add-ons → Maintenance. Patch off: not there.
-- **Logging Time / Stop After** (1.5.0): how long every diagnostic logs after each start (**Each Its Own**, or 5 / 15 / 30 / 60 / 120 min) and how many days after its first run it stops for good (**Each Its Own**, or 1 / 3 / 7 days). Hold a diagnostic for its own (**Follow All**, **Its Own**, or a time); each row shows its times. They apply from the next start (asked once). Sleep Screen Banner and Track Reading Location log around events rather than after a start, so they only take Stop After. Without the menu, or with nothing set, each diagnostic keeps its own times.
-- **End Logging Now** (1.5.0): every running diagnostic stops writing to its log at once, until the next start (hold one to end just that one). Turn Off All Debug does this too. **Restart Timers** starts every diagnostic's time window again, logs kept.
-- One master toggle plus a checkbox per diagnostic. Turning one off moves it to `patches/debug/`, so KOReader doesn't load it and it costs nothing. Changes apply after a restart (asked once).
-- All diagnostics write to one shared log (`koreader/diagnostics.log`), each line tagged with the diagnostic's short name, so a whole test run reads in order in one file.
-- **Combine logs for sending:** writes the shared log plus the end of `crash.log` into one file: `koreader/debug-all.log`.
-- **Delete all logs:** clears every .log except version.log and crash.log, plus the diagnostics' stamp/state files (including orphaned ones from removed patches), which restarts their time windows. Asks first. Hold a diagnostic to filter its lines out of the shared log, or delete its log lines and the patch itself.
-- Shows `crash.log` size, with "Clear crash.log" to empty it. `version.log` (KOReader's update history) is never touched.
+With OrbitShelf 2.2.17+ installed it opens in OrbitShelf's settings window (1.6.0), titled Debugging; without it, KOReader's menu with the same groups. Each group starts with **Turn Off All Debug**, and, after you pick "Restart later", **Restart Now** with how many changes wait, so you can switch several and restart once.
+
+- **Turn Off All Debug** (shows how many are on): switches every diagnostic off, plus the debug switches inside patches and plugins: OrbitShelf's **Diagnostics** and **Translation Diagnostics**, and any patch that lists its own (debug switch contract v1: `package.loaded.debug_switches[id] = { label, is_on, off }`). Those go off straight away; diagnostics after a restart (asked once). With the Test Mode patch on it asks first: **Turn Off Test Mode Too** or **Keep Test Mode**.
+- **Diagnostics:** **All Diagnostics**, then each diagnostic as a switch with its times. Turning one off moves it to `patches/debug/`, so KOReader doesn't load it and it costs nothing (after a restart). Tap a diagnostic's name for its own page: its switch, **Logging Time** and **Stop After** (**Follow All**, **Its Own**, or a time), **End Its Logging Now**, where it writes, **Clear Its Log** (its lines in the shared log, old part too, and its own files; restarts its time window), and **Uninstall This Diagnostic** (deletes its patch file and log; asks first). Below them, the debug switches inside patches and plugins, each with a tap to turn it off.
+- **Logging:** **Logging Time** (how long every diagnostic logs after each start: Each Its Own, or 5 / 15 / 30 / 60 / 120 min), **Stop After** (days after its first run until it stops for good: Each Its Own, or 1 / 3 / 7), **End Logging Now** (every running diagnostic stops writing until the next start) and **Restart Timers** (time windows start again, logs kept). Sleep Screen Banner and Track Reading Location log around events, so they only take Stop After.
+- **Logs:** the sizes of `koreader/diagnostics.log` (every diagnostic writes there, each line tagged with its name), `crash.log` and OrbitShelf's logs. **Combine Logs** writes the shared log plus the end of `crash.log` into `koreader/debug-all.log` to send. **Clear Crash.log** empties crash.log. **Delete All Logs** clears everything except version.log: every other .log, crash.log emptied, the diagnostics' stamp/state files (which restarts their time windows) and `settings/orbitshelf/logs/`. Both ask first.
+- **Test Mode** (with `2-zz-test-mode.lua`): the **Test Mode Patch** switch (moved like a diagnostic, after a restart, not part of All Diagnostics) and, while it runs, Test Mode's own rows (on/off, Put Back…). In the window, anything Test Mode asks closes the window first, so its questions are on top. Switching the patch off waits for Test Mode's Put Back picker: the patch goes off, and the restart is asked, only after Put Back or Keep Everything; ✕ leaves it on.
+- **Help:** how switching, the logs and the times work. `version.log` (KOReader's update history) is never touched.
 
 ---
 
@@ -616,19 +614,29 @@ It's on the patch updater (Check for Patch Updates → Extras) with its own vers
 
 ## Test Mode
 
-`debug/2-zz-test-mode.lua` — one switch for trying things out without anything counting. It installs into `patches/debug/` (switched off); turn it on in Add-ons → Debugging (Test Mode Patch). Open books, turn pages, finish them: nothing syncs and nothing lands in your stats. When you're done, the books go back to how they were.
+`debug/2-zz-test-mode.lua` — one switch for trying things out without anything counting. It installs into `patches/debug/` (switched off); turn it on in Add-ons → Debugging (Test Mode Patch). Open books, turn pages, finish them, look things up: nothing syncs and nothing lands in your stats. When you're done, it all goes back to how it was.
 
 - **Menu:** at the top of Tools → Add-ons → Debugging when the Debugging Menu patch (1.4.4+) is installed, in the library; without it, Tools → Add-ons → Test Mode (Maintenance), or Tools → Test Mode without the Add-ons patch. The patch itself is switched on and off in Add-ons → Debugging (Test Mode Patch). **Gesture:** Toggle Test Mode (General).
-- **Held back** while it's on, and for any book opened during it until it's reset:
+- **Held back** while it's on, and for any book opened during it until you put things back or keep them:
   - **ShelfSync**: no progress, status, notes or "finished" to StoryGraph, Goodreads, Hardcover or the others, no auto-linking, nothing queued for later. ShelfSync Tweaks' Link & Update and Sync All show a note instead of switching Wi-Fi on.
   - **BookOrbit**: no progress push or pull, book sync (OrbitShelf's Sync and the Side Panel too), highlight exchange, library sweep or close/sleep sync, nothing queued.
   - **Progress sync (KOSync)**: no push or pull.
   - **Statistics**: the book opens as if statistics were off, so no time, pages or book entry reach statistics.sqlite3 (Reading Insights and Reading Log don't see it either).
   - **ReadMastery** (and ReadMastery Quests): no session, XP or quest progress.
   - **SimpleUI**: no critter reaction or daily challenge from the session.
-- **Still works**, so you can test it: position, finished status, highlights, History, and things like OrbitShelf's Next In Series.
-- **Turning it off** asks to reset the books you opened: **Reset** puts each one's sidecar (position, status, highlights) back to what it was before testing, or removes it if it had none, and takes books that weren't in History back out. **Keep** leaves them as they are; they sync normally again from then on. **Reset Test Books** in its menu does the same any time (with no book open).
-- **So you don't forget:** a corner note when a book opens and at start-up, and it turns itself off after 24 hours (the reset is still offered). Its menu shows what was held back this session.
+- **Still works**, so you can test it: position, finished status, highlights, History, look-ups, downloads, and OrbitShelf's history, stats and Next In Series.
+- **Turning it on** (1.0.3) shows what's held back and copies how things are right now: History, look-ups and saved words (the dictionary's and Wikipedia's lists, Vocabulary Builder), OrbitShelf's per-book data (history, look-ups, stats), its queue and saved state, KOReader's and OrbitShelf's settings, and the list of books on the device. Each book you open is copied too (its sidecar: page, status, highlights, notes, bookmarks, Track Reading Location's place).
+- **Turning it off** shows **Put Back**: a tick for each kind of thing that changed (rows with nothing in them don't show) and a count to tap for exactly what goes back, book by book and setting by setting:
+  - **Books you opened**: each sidecar back as it was (or removed if it had none).
+  - **History**: the order and times from before.
+  - **OrbitShelf's book data** and **Queue and saved state**: OrbitShelf reads them again straight away (OrbitShelf 2.2.17+).
+  - **Look-ups and saved words**: the dictionary's, Wikipedia's and Vocabulary Builder's new entries go.
+  - **Downloaded during the test**: removed from the device (they stay in BookOrbit; books you already had aren't touched).
+  - **Settings you changed**: starts unticked, since changing a setting is usually on purpose; tap the count to keep some and put others back.
+  - **Keep Everything** asks once first: test reads then sync and count from now on. Your ticks are remembered for next time. A done screen says what went back; when look-ups or settings went back it offers **Restart Now**.
+- **Turned off with a book open:** the picker shows once you're back in the library. **Put Back…** in its menu brings it back any time.
+- **So you don't forget:** a corner note when a book opens and at start-up. After 24 hours it turns itself off and puts back what's ticked by itself (never settings), then shows what it did. Its menu shows what was held back this session.
+- Everything is copied, and each copy read back and checked, before Test Mode turns on; if any copy fails it doesn't turn on and says why (1.0.4). Put Back only runs from a complete, checked copy, never removes a file it didn't see missing, and leaves a book it has no copy of as it is. Before it changes anything it copies how things are now to `koreader/test-mode/safety/` (the last 3 kept). The copies stay in `koreader/test-mode/` until Test Mode is next turned on. What was copied and put back goes to crash.log, one line each.
 - Named `2-zz-` so it loads after every other patch and sits on top of their hooks. Anything it can't find to hold back (a plugin update renamed it) goes to crash.log at start-up. No timers.
 
 ---
