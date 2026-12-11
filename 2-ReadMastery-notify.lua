@@ -2,7 +2,7 @@
 ReadMastery - Notification Style Patch
 =======================================
 
-Version: 1.0.6
+Version: 1.0.7
 
 Drop this file, unmodified plugin included, into your KOReader
 `patches/` folder:
@@ -89,52 +89,7 @@ All settings are stored in their own file
 (settings/ReadMastery_notify.lua), completely separate from
 ReadMastery's own data file.
 
-Changelog:
-  1.0.6 (2026-10-24) - SimpleUI Critter: new "Critter Reacts (SimpleUI)"
-    toggle (default ON). Level ups, achievements (tier ups too), streak
-    milestones and completed quests queue up for SimpleUI 3.0's Critter,
-    which comments on the most important one the next time the home
-    screen shows it (a finished book still comes first) and gets a
-    little happier. In its chat the Critter
-    can offer one of today's daily quests ("I'll do it" / "Not today" /
-    "What's in it for me?") and later ask how it's going; finishing a
-    quest you said you'd do gets its own line. Near the end of the week
-    (last 2 days), month (last 5) or a seasonal quest's month (last 7),
-    it nudges once a day toward a quest still in reach: a "finish N
-    books" quest one book short with your closest-to-done book named
-    ("4 days left for Bibliophile. The Hobbit is 91% done."), the
-    seasonal book quest, or pages / minutes still to go - in its bubble
-    and as a chat ("Let's finish it" / "Which book?" / "Not this
-    time"). Uses SimpleUI's own
-    critter files, nothing on a timer. ReadMastery's popups unchanged.
-  1.0.5 (2026-10-22) - A tap on a Banner toast itself now only dismisses
-    it. It also reached whatever was underneath: with the toast in the
-    top-right corner, dismissing a quest toast fired the reader's
-    top-right corner gesture (here, "set current page as reading
-    location", which moved the saved location). Taps and swipes
-    elsewhere still close the toast and go through as before.
-  1.0.4 (2026-10-11) - Title case for all user-facing menu texts, per
-    the shared convention: style options, banner position label,
-    duration options ("2 Seconds"), and the font picker's default
-    entry. Notification/toast strings untouched.
-  1.0.3 (2026-10-11) - Shared notification contract v1: publishes
-    _G.__readmastery_note(text, timeout) on successful install, so
-    other patches can show a status note in the user's chosen style
-    (Banner with configured position, timeout overriding duration;
-    Compact/Full fall through to the CompactBox modal, same as
-    dispatch()). Not gated on the Notifications toggle - fires
-    whenever the patch is installed. Returns true when shown.
-  1.0.2 (2026-10-09) - Restored the one-shot guard on the achievement
-    detail popup's close hook, so a double onCloseWidget fire (tap plus
-    a second close path) can't reopen the achievements list twice.
-  1.0.1 (2026-10-02) - Full style now always delegates streak-milestone
-    notifications to the real plugin, even for milestone days this file
-    doesn't have hardcoded itself (previously these were silently
-    dropped under Full style). Preview's Full-style path no longer
-    passes a bare nil for self. The whole one-time setup is now
-    wrapped so a failure anywhere in it shows a visible error and can
-    retry, instead of failing silently and uncaught.
-  1.0.0 (2026-10-02) - First release.
+Changelog: changelog/2-ReadMastery-notify.md
 --]]--
 
 local userpatch  = require("userpatch")
@@ -168,7 +123,25 @@ local Screen = Device.screen
 -- header comment above is for humans reading the file; this is what
 -- the menu's version line and the startup log entry below both
 -- display, so they can never drift out of sync with each other.
-local PATCH_VERSION = "1.0.6"
+local PATCH_VERSION = "1.0.7"
+
+-- SimpleUI 3.2 renamed its module files (modules/module_x -> modules/sui_module_x,
+-- modules/critter/x -> modules/critter/sui_x, module_stats_provider ->
+-- infra/stats/sui_stats_provider). Every lookup tries the new name, then the old,
+-- so this works with SimpleUI 3.1 and 3.2.
+local function suiNew(name)
+    if type(name) ~= "string" then return nil end
+    if name == "modules/module_stats_provider" then return "infra/stats/sui_stats_provider" end
+    local dir, base = name:match("^(modules/[%w_]+)/([%w_]+)$")
+    if dir and not base:find("^sui_") then return dir .. "/sui_" .. base end
+    base = name:match("^modules/([%w_]+)$")
+    if base and not base:find("^sui_") then return "modules/sui_" .. base end
+    return nil
+end
+local function suiLoaded(name)
+    local n = suiNew(name)
+    return (n and package.loaded[n]) or package.loaded[name]
+end
 
 -- =================================================================
 -- Settings (own file - ReadMastery's own data.json is never touched)
@@ -215,7 +188,7 @@ local function getFontChoices()
     local seen = {}
     local ok, files = pcall(function() return FontList:getFontList() end)
     if ok and files then
-        for _, path in ipairs(files) do
+        for _i, path in ipairs(files) do
             local base = path:match("([^/]+)$") or path
             local label = base:gsub("%.[%a%d]+$", "")
             if not seen[label] then
@@ -251,13 +224,13 @@ local function buildFontMenu()
     }
 
     local buckets = {}
-    for _, g in ipairs(FONT_GROUPS) do buckets[g.label] = {} end
+    for _i, g in ipairs(FONT_GROUPS) do buckets[g.label] = {} end
     local other_label = FONT_GROUPS[#FONT_GROUPS].label
 
-    for _, choice in ipairs(getFontChoices()) do
+    for _i, choice in ipairs(getFontChoices()) do
         local first = choice.label:sub(1, 1):upper()
         local placed = false
-        for _, g in ipairs(FONT_GROUPS) do
+        for _j, g in ipairs(FONT_GROUPS) do
             if first >= g.from and first <= g.to then
                 table.insert(buckets[g.label], choice)
                 placed = true
@@ -269,11 +242,11 @@ local function buildFontMenu()
         end
     end
 
-    for _, g in ipairs(FONT_GROUPS) do
+    for _i, g in ipairs(FONT_GROUPS) do
         local list = buckets[g.label]
         if #list > 0 then
             local sub = {}
-            for _, choice in ipairs(list) do
+            for _j, choice in ipairs(list) do
                 table.insert(sub, {
                     text = choice.label,
                     radio = true,
@@ -758,6 +731,10 @@ local CRITTER_MODS = {
     ["modules/critter/reactions"] = true,
     ["modules/critter/reaction_lines"] = true,
     ["modules/critter/dialog"] = true,
+    -- SimpleUI 3.2's names
+    ["modules/critter/sui_reactions"] = true,
+    ["modules/critter/sui_reaction_lines"] = true,
+    ["modules/critter/sui_dialog"] = true,
 }
 
 -- Priority of the waiting reaction (SimpleUI: book finished 8, its own
@@ -815,7 +792,7 @@ local function findNudge()
     if not ok or type(list) ~= "table" then return nil end
     local book, book_looked
     local best
-    for _, q in ipairs(list) do
+    for _i, q in ipairs(list) do
         local window = NUDGE_WINDOW[q.period]
         if window and q.days_left >= 1 and q.days_left <= window then
             local rem = q.need - q.have
@@ -973,7 +950,7 @@ local function questOffer()
     if not ok or type(list) ~= "table" or #list == 0 then return nil end
     local focus = readFocus(list[1].day)
     if focus then
-        for _, q in ipairs(list) do
+        for _i, q in ipairs(list) do
             -- done: offer another of today's (below)
             if q.id == focus and not q.done then return { mode = "active", q = q } end
         end
@@ -1125,7 +1102,7 @@ local function rmExchanges(D)
 end
 
 local function installCritter()
-    local R = package.loaded["modules/critter/reactions"]
+    local R = suiLoaded("modules/critter/reactions")
     if not critter_done.R and type(R) == "table" and type(R.PRIORITY) == "table" then
         critter_done.R = true
         for k, v in pairs(RM_PRIORITY) do R.PRIORITY[k] = v end
@@ -1152,13 +1129,13 @@ local function installCritter()
             end
         end
     end
-    local L = package.loaded["modules/critter/reaction_lines"]
+    local L = suiLoaded("modules/critter/reaction_lines")
     if not critter_done.L and type(L) == "table" and type(L.LINES) == "table" then
         critter_done.L = true
         local ok, err = pcall(rmLines, L)
         if not ok then logger.warn("ReadMastery notify: critter lines failed:", err) end
     end
-    local D = package.loaded["modules/critter/dialog"]
+    local D = suiLoaded("modules/critter/dialog")
     if not critter_done.D and type(D) == "table" and type(D.EXCHANGES) == "table" then
         critter_done.D = true
         local ok, err = pcall(rmExchanges, D)
@@ -1185,9 +1162,9 @@ local function critterRecord(kind, data, reward)
     if not Notify.critter then return end
     installCritter()
     if not critter_done.R then return end   -- no SimpleUI 3.0 Critter
-    local R = package.loaded["modules/critter/reactions"]
+    local R = suiLoaded("modules/critter/reactions")
     R.record(kind, data)
-    local M = package.loaded["modules/critter/mood"]
+    local M = suiLoaded("modules/critter/mood")
     if reward and type(M) == "table" and type(M.reward) == "function" then
         M.write(M.reward(M.read(), reward))
     end
@@ -1459,7 +1436,7 @@ userpatch.registerPatchPluginFunc("ReadMastery", function(plugin)
 
         local duration_options = { 2, 3, 4, 5, 8 }
         local duration_menu = {}
-        for _, secs in ipairs(duration_options) do
+        for _i, secs in ipairs(duration_options) do
             table.insert(duration_menu, {
                 text = secs .. " Seconds",
                 radio = true,
@@ -1481,7 +1458,7 @@ userpatch.registerPatchPluginFunc("ReadMastery", function(plugin)
             { id = "full_bottom",  name = "Full Width (Bottom)" },
         }
         local position_menu = {}
-        for _, opt in ipairs(position_options) do
+        for _i, opt in ipairs(position_options) do
             table.insert(position_menu, {
                 text = opt.name,
                 radio = true,
@@ -1502,7 +1479,7 @@ userpatch.registerPatchPluginFunc("ReadMastery", function(plugin)
             { id = "compact", name = "Compact (Small Centered Box)" },
             { id = "banner",  name = "Banner (Auto-Dismiss)" },
         }
-        for _, opt in ipairs(style_options) do
+        for _i, opt in ipairs(style_options) do
             table.insert(style_menu, {
                 text = opt.name,
                 radio = true,
@@ -1581,8 +1558,8 @@ userpatch.registerPatchPluginFunc("ReadMastery", function(plugin)
         }
 
         local combined = {}
-        for _, it in ipairs(extra) do table.insert(combined, it) end
-        for _, it in ipairs(items) do table.insert(combined, it) end
+        for _i, it in ipairs(extra) do table.insert(combined, it) end
+        for _i, it in ipairs(items) do table.insert(combined, it) end
         return combined
     end
 

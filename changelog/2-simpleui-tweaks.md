@@ -2,6 +2,13 @@
 
 `2-simpleui-tweaks.lua`, newest first. Everything before 2.16.2 was moved here unchanged from the patch file on Nov 15, 2026 (the file kept no dates).
 
+## 2.16.7 (2026-12-10)
+
+- Works with SimpleUI 3.2.0, which renamed its files (`modules/module_x` → `modules/sui_module_x`, the critter's files, the quotes and the stats provider). Every place Tweaks finds a SimpleUI file tries the new name first, then the old one, so it still works with 3.1 and 3.0.
+- Fix for SimpleUI 3.2.0: the battery in the top bar showed white in night mode. 3.2 draws the battery itself now; Tweaks' night-mode colour reaches it again.
+- Quiet quote on wake also covers SimpleUI 3.2's new quote refresh on resume.
+- New Books: SimpleUI 3.2 shows a newly added book right away on its own, so Tweaks leaves it alone there (crash.log says "library scan changed, left as is"; nothing is wrong). Older SimpleUI still gets Tweaks' fix.
+
 ## 2.16.6 (2026-11-16)
 
 - Checked against SimpleUI 3.1.0 (every hook, the functions it finds inside SimpleUI and the ones it calls); still works with 3.0.3.

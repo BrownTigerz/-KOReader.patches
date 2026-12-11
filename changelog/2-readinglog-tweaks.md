@@ -2,6 +2,10 @@
 
 `2-readinglog-tweaks.lua`, newest first. Everything before 2.9.9 was moved here unchanged from the patch file on Nov 16, 2026.
 
+## 2.10.2 (2026-12-10)
+
+- Works with SimpleUI 3.2.0 (it renamed its files): the shared book list, the quotes and the reading stats Reading Log Tweaks uses are found under the new names, and the old ones on older SimpleUI.
+
 ## 2.10.1 (2026-11-27)
 
 - Hold A Cover: Book Page first in the quick menu when OrbitShelf is installed.

@@ -6,7 +6,7 @@ KOReader user patch for stevenzamora1's Reading Log 1.4+
 Hooks: package.loaded.readinglog_kit (and Bookshelf's almanac_kit).
 Upstream: https://github.com/stevenzamora1/reading-log
 
-Version: 2.10.1
+Version: 2.10.2
 
   This Book          The book you're on: time spent, sessions this week,
                      pages today, pace, and when you'll finish at your
@@ -73,7 +73,34 @@ Versioning: 1.x fixes/features, 2.0.0 settings schema changes.
 Changelog: changelog/2-readinglog-tweaks.md
 ]]
 
-local PATCH_VERSION = "2.10.1"
+local PATCH_VERSION = "2.10.2"
+
+-- SimpleUI 3.2 renamed its module files (modules/module_x -> modules/sui_module_x,
+-- modules/critter/x -> modules/critter/sui_x, module_stats_provider ->
+-- infra/stats/sui_stats_provider). Every lookup tries the new name, then the old,
+-- so this works with SimpleUI 3.1 and 3.2.
+local function suiNew(name)
+    if type(name) ~= "string" then return nil end
+    if name == "modules/module_stats_provider" then return "infra/stats/sui_stats_provider" end
+    local dir, base = name:match("^(modules/[%w_]+)/([%w_]+)$")
+    if dir and not base:find("^sui_") then return dir .. "/sui_" .. base end
+    base = name:match("^modules/([%w_]+)$")
+    if base and not base:find("^sui_") then return "modules/sui_" .. base end
+    return nil
+end
+local function suiLoaded(name)
+    local n = suiNew(name)
+    return (n and package.loaded[n]) or package.loaded[name]
+end
+local function suiRequire(name)   -- like pcall(require, name)
+    local n = suiNew(name)
+    if n then
+        if package.loaded[n] ~= nil then return true, package.loaded[n] end
+        local ok, mod = pcall(require, n)
+        if ok then return ok, mod end
+    end
+    return pcall(require, name)
+end
 
 local logger = require("logger")
 local TAG = "[readinglog-tweaks]"
@@ -227,9 +254,9 @@ local function critterKit(...)
     local DECK_KEY = "readinglog_critter_deck_"
 
     local function sui(name)
-        local m = package.loaded[name]
+        local m = suiLoaded(name)
         if m ~= nil then return m end
-        local ok, mod = pcall(require, name)
+        local ok, mod = suiRequire(name)
         return ok and mod or nil
     end
 
@@ -2230,7 +2257,7 @@ local function critterKit(...)
             local function quotes()
                 if not pool then
                     pool = {}
-                    local okq, Q = pcall(require, "modules/quotes")
+                    local okq, Q = suiRequire("modules/quotes")
                     if okq and type(Q) == "table" then for _loop, e in ipairs(Q) do pool[#pool + 1] = e end end
                     local MQ = sui("modules/module_quote")
                     if type(MQ) == "table" and type(MQ.customQuotes) == "function" then
@@ -4416,7 +4443,7 @@ local function apply(A)
         end
         if type(fp) ~= "string" or fp == "" then return false end
         local title, authors, percent, status = nil, "", nil, nil
-        local okb, SH = pcall(require, "modules/module_books_shared")
+        local okb, SH = suiRequire("modules/module_books_shared")
         if okb and type(SH) == "table" and type(SH.getBookData) == "function" then
             local okd, bd = pcall(SH.getBookData, fp)
             if okd and type(bd) == "table" then
@@ -4746,7 +4773,7 @@ local function apply(A)
             local here = boLocal(id)
             local percent, status
             if here then
-                local okb, SH = pcall(require, "modules/module_books_shared")
+                local okb, SH = suiRequire("modules/module_books_shared")
                 if okb and type(SH) == "table" and type(SH.getBookData) == "function" then
                     local okd, bd = pcall(SH.getBookData, here)
                     if okd and type(bd) == "table" then percent, status = bd.percent, bd.status end
@@ -5493,7 +5520,7 @@ local function apply(A)
                 if ok and type(data) == "table" then list = data end
             end
         elseif src == "quotes" or src == "mixed" then
-            local ok, data = pcall(require, "modules/quotes")
+            local ok, data = suiRequire("modules/quotes")
             if ok and type(data) == "table" then list = data end
         end
         if type(list) == "table" then

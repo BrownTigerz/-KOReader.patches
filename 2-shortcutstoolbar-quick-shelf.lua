@@ -1,7 +1,7 @@
 --[[
 Shortcuts Toolbar – Quick Shelf (userpatch)
 ===========================================
-Version: 1.6.5
+Version: 1.6.6
 For xusoo/shortcutstoolbar.koplugin
 
 In the reader's Shortcuts toolbar, swipe left or right on the top row (the
@@ -68,7 +68,34 @@ local userpatch = require("userpatch")
 local _ = require("gettext")
 local Screen = Device.screen
 
-local PATCH_VERSION = "1.6.5"
+local PATCH_VERSION = "1.6.6"
+
+-- SimpleUI 3.2 renamed its module files (modules/module_x -> modules/sui_module_x,
+-- modules/critter/x -> modules/critter/sui_x, module_stats_provider ->
+-- infra/stats/sui_stats_provider). Every lookup tries the new name, then the old,
+-- so this works with SimpleUI 3.1 and 3.2.
+local function suiNew(name)
+    if type(name) ~= "string" then return nil end
+    if name == "modules/module_stats_provider" then return "infra/stats/sui_stats_provider" end
+    local dir, base = name:match("^(modules/[%w_]+)/([%w_]+)$")
+    if dir and not base:find("^sui_") then return dir .. "/sui_" .. base end
+    base = name:match("^modules/([%w_]+)$")
+    if base and not base:find("^sui_") then return "modules/sui_" .. base end
+    return nil
+end
+local function suiLoaded(name)
+    local n = suiNew(name)
+    return (n and package.loaded[n]) or package.loaded[name]
+end
+local function suiRequire(name)   -- like pcall(require, name)
+    local n = suiNew(name)
+    if n then
+        if package.loaded[n] ~= nil then return true, package.loaded[n] end
+        local ok, mod = pcall(require, n)
+        if ok then return ok, mod end
+    end
+    return pcall(require, name)
+end
 local SETTINGS_KEY = "shortcutstoolbar_quick_shelf"
 local OLD_SETTINGS_KEY = "shortcutstoolbar_recent_books" -- before 1.2.0
 local MAX_BOOKS = 5
@@ -244,9 +271,9 @@ end
 -- file itself is left alone). The strip leaves those books out too. nil without
 -- SimpleUI 3.1, so nothing changes there.
 local function hiddenCheck()
-    local SH = package.loaded["modules/module_books_shared"]
+    local SH = suiLoaded("modules/module_books_shared")
     if SH == nil and package.loaded["infra/sui_core"] ~= nil then
-        local okr, mod = pcall(require, "modules/module_books_shared")
+        local okr, mod = suiRequire("modules/module_books_shared")
         SH = okr and mod or nil
     end
     if type(SH) == "table" and type(SH.isHiddenEntry) == "function" then return SH.isHiddenEntry end
@@ -285,7 +312,7 @@ end
 local TBR_COLL = "To Be Read"
 local function toBeRead()
     local raw
-    local okm, TBR = pcall(require, "modules/module_tbr")
+    local okm, TBR = suiRequire("modules/module_tbr")
     if okm and type(TBR) == "table" and type(TBR.getTBRList) == "function" then
         local ok, list = pcall(TBR.getTBRList)
         if ok and type(list) == "table" then raw = list end
@@ -320,7 +347,7 @@ end
 -- --------------------------------------------------------------------------
 
 local function titleOf(fp)
-    local SH = package.loaded["modules/module_books_shared"]
+    local SH = suiLoaded("modules/module_books_shared")
     if type(SH) == "table" and type(SH.getBookData) == "function" then
         local ok, bd = pcall(SH.getBookData, fp)
         if ok and type(bd) == "table" and bd.title and bd.title ~= "" then return bd.title end
@@ -354,7 +381,7 @@ end
 -- A cached thumbnail only: SimpleUI's covers, else CoverBrowser's cache.
 local function coverWidget(fp, w, h)
     local key = fp .. "|" .. w .. "x" .. h
-    local SH = package.loaded["modules/module_books_shared"]
+    local SH = suiLoaded("modules/module_books_shared")
     if type(SH) == "table" and type(SH.getBookCover) == "function" then
         local ok, wd = pcall(SH.getBookCover, fp, w, h)
         if ok and wd then
@@ -635,9 +662,9 @@ local function nextLibraryRemark()
 end
 
 local function sui(name)
-    local m = package.loaded[name]
+    local m = suiLoaded(name)
     if m ~= nil then return m end
-    local ok, mod = pcall(require, name)
+    local ok, mod = suiRequire(name)
     return ok and mod or nil
 end
 

@@ -1,7 +1,7 @@
 --[[
 2-simpleui-tweaks.lua - SimpleUI Tweaks, a KOReader user patch for SimpleUI
 (simpleui.koplugin)
-Version 2.16.6
+Version 2.16.7
 
 Colours, bold, section title styling and Night Mode "day look" for the
 SimpleUI home screen, nav bar and status bar.
@@ -15,7 +15,35 @@ Colours are picked as they look ON SCREEN; Night Mode inversion is handled.
 Changelog: changelog/2-simpleui-tweaks.md (in the patches repo)
 ]]
 
-local VERSION = "2.16.6"
+local VERSION = "2.16.7"
+
+-- SimpleUI 3.2 renamed its module files (modules/module_x -> modules/sui_module_x,
+-- modules/critter/x -> modules/critter/sui_x, module_stats_provider ->
+-- infra/stats/sui_stats_provider). Every lookup tries the new name, then the old,
+-- so this works with SimpleUI 3.1 and 3.2.
+local SUI = {}   -- one local: this file is at LuaJIT's 200-locals limit
+function SUI.new(name)
+    if type(name) ~= "string" then return nil end
+    if name == "modules/module_stats_provider" then return "infra/stats/sui_stats_provider" end
+    local dir, base = name:match("^(modules/[%w_]+)/([%w_]+)$")
+    if dir and not base:find("^sui_") then return dir .. "/sui_" .. base end
+    base = name:match("^modules/([%w_]+)$")
+    if base and not base:find("^sui_") then return "modules/sui_" .. base end
+    return nil
+end
+function SUI.loaded(name)
+    local n = SUI.new(name)
+    return (n and package.loaded[n]) or package.loaded[name]
+end
+function SUI.require(name)   -- like pcall(require, name)
+    local n = SUI.new(name)
+    if n then
+        if package.loaded[n] ~= nil then return true, package.loaded[n] end
+        local ok, mod = pcall(require, n)
+        if ok then return ok, mod end
+    end
+    return pcall(require, name)
+end
 
 -- Only one copy may run (e.g. an old 2-simpleui-mod.lua left next to
 -- 2-simpleui-tweaks.lua): a second copy would hook everything twice.
@@ -752,23 +780,28 @@ local function quietQuoteBuild(M)
     if type(Store) ~= "table" or type(Store.saveSetting) ~= "function"
             or type(Store.setNoFlush) ~= "function" then return end
     M._sui_tweaks_quiet = true
-    local orig_build = M.build
-    M.build = function(...)
-        local orig_save, orig_warn = Store.saveSetting, logger.warn
-        Store.saveSetting = function(self, key, value, ...)
-            if type(key) == "string" and key:find("^simpleui_quote_.*deck_") then
-                return Store.setNoFlush(self, key, value)
+    -- SimpleUI 3.2 also redraws the quote on wake through onResume (not build)
+    for _i, fname in ipairs({ "build", "onResume" }) do
+        local orig_fn = M[fname]
+        if type(orig_fn) == "function" then
+            M[fname] = function(...)
+                local orig_save, orig_warn = Store.saveSetting, logger.warn
+                Store.saveSetting = function(self, key, value, ...)
+                    if type(key) == "string" and key:find("^simpleui_quote_.*deck_") then
+                        return Store.setNoFlush(self, key, value)
+                    end
+                    return orig_save(self, key, value, ...)
+                end
+                logger.warn = function(msg, ...)
+                    if isQuoteDebug(msg) then return end
+                    return orig_warn(msg, ...)
+                end
+                local res = pack(pcall(orig_fn, ...))
+                Store.saveSetting, logger.warn = orig_save, orig_warn
+                if not res[1] then error(res[2], 0) end
+                return unpack(res, 2, res.n)
             end
-            return orig_save(self, key, value, ...)
         end
-        logger.warn = function(msg, ...)
-            if isQuoteDebug(msg) then return end
-            return orig_warn(msg, ...)
-        end
-        local res = pack(pcall(orig_build, ...))
-        Store.saveSetting, logger.warn = orig_save, orig_warn
-        if not res[1] then error(res[2], 0) end
-        return unpack(res, 2, res.n)
     end
 end
 
@@ -787,7 +820,7 @@ local function inProgressList(ctx, n)
     local hist = okh and type(RH) == "table" and RH.hist
     if type(hist) ~= "table" then return fps end
     local okl, lfs = pcall(require, "libs/libkoreader-lfs")
-    local okb, SH = pcall(require, "modules/module_books_shared")
+    local okb, SH = SUI.require("modules/module_books_shared")
     for i = 1, math.min(#hist, SCAN_MAX) do
         if #fps >= n then break end
         local fp = hist[i] and hist[i].file
@@ -1042,7 +1075,9 @@ local function fromCritterModule()
     for level = 3, 7 do
         local info = debug.getinfo(level, "S")
         if not info then return false end
-        if (info.source or ""):find("modules/critter/module_critter", 1, true) then return true end
+        local src = info.source or ""
+        if src:find("modules/critter/module_critter", 1, true)
+                or src:find("modules/critter/sui_module_critter", 1, true) then return true end
     end
     return false
 end
@@ -1220,7 +1255,9 @@ local patchCritterBubbleBuild = function(Bubble)
         -- who's building it: the home screen critter (narrowing applies) or
         -- another (Reading Log's critter: ink only)
         local info = debug.getinfo(2, "S")
-        local from_home = ((info and info.source) or ""):find("modules/critter/module_critter", 1, true) ~= nil
+        local hsrc = (info and info.source) or ""
+        local from_home = hsrc:find("modules/critter/module_critter", 1, true) ~= nil
+            or hsrc:find("modules/critter/sui_module_critter", 1, true) ~= nil
         return withCritterInk(narrow, from_home, o, ...)
     end)
     narrow = function(from_home, o, ...)
@@ -1377,7 +1414,7 @@ function patchCritterWander(M)
         return root
     end)
     -- the chat's "something else" and replies show a new phrase in the row
-    local Talk = package.loaded["modules/critter/talk"]
+    local Talk = SUI.loaded("modules/critter/talk")
     if type(Talk) == "table" and type(Talk.open) == "function" and not ours[Talk.open] then
         local orig_open = Talk.open
         Talk.open = mine(function(o, ...)
@@ -1655,7 +1692,7 @@ local function quickWin(today_secs)
     if qw_cache.key == key then return qw_cache.value end
     local v = nil
     local ok_q, res = pcall(function()
-        local SH = package.loaded["modules/module_books_shared"]
+        local SH = SUI.loaded("modules/module_books_shared")
         if type(fp) ~= "string" or type(SH) ~= "table" or type(SH.getBookData) ~= "function" then return nil end
         local ok, b = pcall(SH.getBookData, fp)
         if not (ok and type(b) == "table") then return nil end
@@ -1672,7 +1709,7 @@ end
 
 local function lastTitle()
     local fp = G_reader_settings and G_reader_settings:readSetting("lastfile")
-    local SH = package.loaded["modules/module_books_shared"]
+    local SH = SUI.loaded("modules/module_books_shared")
     if type(fp) ~= "string" or type(SH) ~= "table" or type(SH.getBookData) ~= "function" then return nil end
     local ok, b = pcall(SH.getBookData, fp)
     if ok and type(b) == "table" and b.status ~= "complete" and type(b.title) == "string" and b.title ~= "?" then return b.title end
@@ -1856,7 +1893,7 @@ local function observeInsights(R)
                     markSaid(s, c)
                     s.count = (s.count or 0) + 1
                     changed = true
-                    local M = package.loaded["modules/critter/mood"]
+                    local M = SUI.loaded("modules/critter/mood")
                     if REWARD[c.kind] and type(M) == "table" and type(M.reward) == "function" then
                         pcall(function() M.write(M.reward(M.read(), REWARD[c.kind])) end)
                     end
@@ -1968,7 +2005,7 @@ local LINES = {
 
 local done = {}
 local function install()
-    local R = package.loaded["modules/critter/reactions"]
+    local R = SUI.loaded("modules/critter/reactions")
     if not done.R and type(R) == "table" and type(R.PRIORITY) == "table" and type(R.observe) == "function" then
         done.R = true
         for k, v in pairs(PRIORITY) do R.PRIORITY[k] = v end
@@ -1979,7 +2016,7 @@ local function install()
             return unpack(res)
         end
     end
-    local L = package.loaded["modules/critter/reaction_lines"]
+    local L = SUI.loaded("modules/critter/reaction_lines")
     if not done.L and type(L) == "table" and type(L.LINES) == "table" then
         done.L = true
         local b = CF.bank()
@@ -2008,7 +2045,7 @@ local function install()
         end
     end
     -- the chat's book suggestion: not the same book twice in a day
-    local Rec = package.loaded["modules/critter/recommend"]
+    local Rec = SUI.loaded("modules/critter/recommend")
     if not done.Rec and type(Rec) == "table" and type(Rec.nextBook) == "function" then
         done.Rec = true
         local orig_next = Rec.nextBook
@@ -2066,8 +2103,8 @@ homeCritterSay = function(text, before)
                     end
                 end
             end
-            local R = package.loaded["modules/critter/reactions"]
-            local CS = package.loaded["modules/critter/settings"]
+            local R = SUI.loaded("modules/critter/reactions")
+            local CS = SUI.loaded("modules/critter/settings")
             if type(R) ~= "table" or type(R.record) ~= "function" or type(R.peek) ~= "function"
                     or type(R.take) ~= "function" or type(R.PRIORITY) ~= "table" or not R.PRIORITY.tw_notice then
                 return false
@@ -2328,7 +2365,7 @@ local function mixList()
     return #m >= 2 and m or nil
 end
 function CF.mix()
-    local As = package.loaded["modules/critter/assets"]
+    local As = SUI.loaded("modules/critter/assets")
     if type(As) ~= "table" or type(As.get) ~= "function" or As._tw_mix then return end
     As._tw_mix = true
     local orig = As.get
@@ -2344,7 +2381,7 @@ function CF.mix()
 end
 
 function CF.moods()
-    local As = package.loaded["modules/critter/assets"]
+    local As = SUI.loaded("modules/critter/assets")
     if type(As) ~= "table" or type(As.imagePath) ~= "function" or As._tw_moods then return end
     As._tw_moods = true
     local orig = As.imagePath
@@ -2391,7 +2428,7 @@ local VOICE_SIT = {
 local VOICE_ORDER = { "greet_morning", "greet_afternoon", "greet_evening", "greet_night", "streak", "streak_paused",
     "today", "books_year", "book_progress", "book_waiting", "goal_day", "monday", "weekend", "anytime" }
 function CF.voices()
-    local ok, V = pcall(require, "modules/critter/voice_phrases")
+    local ok, V = SUI.require("modules/critter/voice_phrases")
     if not ok or type(V) ~= "table" or V._tw_voices then return end
     local b = CF.bank()
     if not (b and type(b.voices) == "table") then return end
@@ -2424,7 +2461,7 @@ function CF.pep()
     pcall(CF.voices)
     pcall(CF.moods)
     pcall(CF.mix)
-    local ok, Ph = pcall(require, "modules/critter/phrases")
+    local ok, Ph = SUI.require("modules/critter/phrases")
     if not ok or type(Ph) ~= "table" or Ph._tw_pep then return end
     Ph._tw_pep = true
     local pick, refresh = Ph.pick, Ph.refresh
@@ -2433,7 +2470,7 @@ function CF.pep()
             local res = pick(f, ...)
             pep_n = pep_n + 1
             -- Critter Mix: the next critter
-            local As = package.loaded["modules/critter/assets"]
+            local As = SUI.loaded("modules/critter/assets")
             if type(As) == "table" then As.tw_turn = turnOf(As) + 1 end
             salt = pep_n
             local okp, mine_ = pcall(pep, res, f)
@@ -2457,7 +2494,7 @@ end
 
 local function patchModule(name, M)
     if type(M) ~= "table" then return false end
-    local file_id = name:match("/module_([^/]+)$")
+    local file_id = name:match("/sui_module_([^/]+)$") or name:match("/module_([^/]+)$")
     local orig = wrapDescriptor(M, file_id)
     if type(M.sub_modules) == "table" then
         for _i, sm in ipairs(M.sub_modules) do wrapDescriptor(sm, file_id) end
@@ -2768,7 +2805,7 @@ end
 
 -- ---- install on load ------------------------------------------------------------------
 local handled = {}
-local attempts = {}
+SUI.attempts = {}   -- (kept on SUI: this file is at the 200-locals limit)
 local MAX_ATTEMPTS = 3
 
 local patchBookshelfPark   -- Bookshelf: Close Bookshelf -> SimpleUI home (defined below)
@@ -2872,8 +2909,8 @@ patchNewBooksModule = function(build)
 end
 
 local function patcherFor(name)
-    if name == "modules/critter/sprite" then return patchCritterSprite end
-    if name == "modules/critter/bubble" then return patchCritterBubbleBuild end
+    if name == "modules/critter/sprite" or name == "modules/critter/sui_sprite" then return patchCritterSprite end
+    if name == "modules/critter/bubble" or name == "modules/critter/sui_bubble" then return patchCritterBubbleBuild end
     if name == "engines/sui_book_sources" then return patchBookSources end
     if name == "lib/bookshelf_reader_park" then return patchBookshelfPark end
     if name == "infra/sui_core" then return patchCore end
@@ -2881,10 +2918,20 @@ local function patcherFor(name)
     if name == "engines/sui_section_label" then return patchSectionLabel end
     if name == "screens/sui_bottombar" then return patchBottombar end
     if name == "screens/sui_topbar" then return patchTopbar end
+    -- SimpleUI 3.2 draws the battery itself (not text): give it the same day look
+    -- in Night Mode as the rest of the status bar, or it shows white
+    if name == "screens/sui_topbar_battery" then
+        return function(B)
+            if type(B) ~= "table" or type(B.paintTo) ~= "function" then return end
+            makeNightAwareText(B, "topbar")
+            return true
+        end
+    end
     if name == "infra/sui_config" then return patchConfig end
     -- modules/module_x (SimpleUI 2.x) and modules/<folder>/module_x (3.0:
     -- reading_stats, critter)
-    if name:find("^modules/") and name:find("/module_[^/]+$") then
+    -- and SimpleUI 3.2's modules/sui_module_x, modules/<folder>/sui_module_x
+    if name:find("^modules/") and (name:find("/module_[^/]+$") or name:find("/sui_module_[^/]+$")) then
         return function(mod) patchModule(name, mod); return true end
     end
 end
@@ -2895,10 +2942,10 @@ local function handle(name, mod)
     if type(name) ~= "string" or handled[name] or mod == nil then return end
     local patcher = patcherFor(name)
     if not patcher then handled[name] = true return end
-    attempts[name] = (attempts[name] or 0) + 1
+    SUI.attempts[name] = (SUI.attempts[name] or 0) + 1
     local ok, success = pcall(patcher, mod)
     if not ok then logger.warn(TAG, "patch failed for", name, success) end
-    if (ok and success) or attempts[name] >= MAX_ATTEMPTS then
+    if (ok and success) or SUI.attempts[name] >= MAX_ATTEMPTS then
         handled[name] = true
     end
 end
@@ -3162,7 +3209,7 @@ local function parts()
     local okS, S = pcall(orig_require, "infra/sui_store")
     local FB = okS and type(S) == "table" and S.FinishedBooks
     if type(FB) ~= "table" or type(FB.load) ~= "function" or type(FB.save) ~= "function" then return nil end
-    return FB, package.loaded["modules/module_stats_provider"]
+    return FB, SUI.loaded("modules/module_stats_provider")
 end
 
 local function isGone(stored)
@@ -3997,7 +4044,7 @@ local function buildMenu()
                       help_text = _("Tick two or more critters and they take turns: the next one shows each time the critter picks something new to say (every 20 minutes or so, a new part of the day, or when you tap it). Reading Log's critter takes turns too: a new remark or a tap there moves it along. Tick fewer than two to go back to the one picked in SimpleUI's critter settings."),
                       sub_item_table_func = function()
                           local items = {}
-                          local As = package.loaded["modules/critter/assets"]
+                          local As = SUI.loaded("modules/critter/assets")
                           local list = {}
                           if type(As) == "table" and type(As.list) == "function" then
                               local okl, l = pcall(As.list)

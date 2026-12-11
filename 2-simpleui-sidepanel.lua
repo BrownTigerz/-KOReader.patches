@@ -1,10 +1,33 @@
--- SimpleUI Side Panel v1.0.44
--- Version: 1.0.44
+-- SimpleUI Side Panel v1.0.45
+-- Version: 1.0.45
 -- Tools → SimpleUI Side Panel
 -- Full edge-swipe panel for SimpleUI (TBR, collections, new, history, BookOrbit).
 -- Changelog: changelog/2-simpleui-sidepanel.md
 
-local VERSION = "1.0.44"
+local VERSION = "1.0.45"
+
+-- SimpleUI 3.2 renamed its module files (modules/module_x -> modules/sui_module_x,
+-- modules/critter/x -> modules/critter/sui_x, module_stats_provider ->
+-- infra/stats/sui_stats_provider). Every lookup tries the new name, then the old,
+-- so this works with SimpleUI 3.1 and 3.2.
+local function suiNew(name)
+    if type(name) ~= "string" then return nil end
+    if name == "modules/module_stats_provider" then return "infra/stats/sui_stats_provider" end
+    local dir, base = name:match("^(modules/[%w_]+)/([%w_]+)$")
+    if dir and not base:find("^sui_") then return dir .. "/sui_" .. base end
+    base = name:match("^modules/([%w_]+)$")
+    if base and not base:find("^sui_") then return "modules/sui_" .. base end
+    return nil
+end
+local function suiRequire(name)   -- like pcall(require, name)
+    local n = suiNew(name)
+    if n then
+        if package.loaded[n] ~= nil then return true, package.loaded[n] end
+        local ok, mod = pcall(require, n)
+        if ok then return ok, mod end
+    end
+    return pcall(require, name)
+end
 local TAG = "simpleui-sidepanel " .. VERSION .. ":"
 local SETTINGS_KEY = "simpleui_sidepanel"
 local OLD_KEY = "simpleui_mod"
@@ -85,7 +108,7 @@ local EDGE_RATIOS = { wide = 1 / 8, narrow = 1 / 14, edge = 1 / 24 }
 local function edgeRatio() return EDGE_RATIOS[cfg.tbr_edge] or EDGE_RATIOS.narrow end
 
 local function tbrList()
-    local okm, TBR = pcall(require, "modules/module_tbr")
+    local okm, TBR = suiRequire("modules/module_tbr")
     if okm and type(TBR) == "table" and type(TBR.getTBRList) == "function" then
         local ok, list = pcall(TBR.getTBRList)
         if ok and type(list) == "table" then return list end
@@ -106,7 +129,7 @@ local function tbrList()
 end
 
 local function tbrRemove(fp)
-    local okm, TBR = pcall(require, "modules/module_tbr")
+    local okm, TBR = suiRequire("modules/module_tbr")
     if okm and type(TBR) == "table" and type(TBR.removeTBR) == "function" then
         return pcall(TBR.removeTBR, fp)
     end
@@ -137,7 +160,7 @@ local function historyList()
     local lfs = require("libs/libkoreader-lfs")
     local fps, seen = {}, {}
     -- SimpleUI 3.1.0 can hide a book from the reading history: left out here too (1.0.37)
-    local okb, SH = pcall(require, "modules/module_books_shared")
+    local okb, SH = suiRequire("modules/module_books_shared")
     local isHidden = okb and type(SH) == "table" and type(SH.isHiddenEntry) == "function" and SH.isHiddenEntry or nil
     for i = 1, math.min(#hist, 30) do
         local fp = hist[i] and hist[i].file
@@ -286,7 +309,7 @@ local function noteEmptyCollections(force_name)
 end
 
 local function bookMeta(fp)
-    local okb, SH = pcall(require, "modules/module_books_shared")
+    local okb, SH = suiRequire("modules/module_books_shared")
     local bd = okb and type(SH) == "table" and type(SH.getBookData) == "function"
         and select(2, pcall(SH.getBookData, fp))
     local title = type(bd) == "table" and bd.title or nil
@@ -383,7 +406,7 @@ local function showCompactBookDetail(hs, opts)
     -- Try to pull a short description from local book metadata
     local description = ""
     if type(fp) == "string" and fp ~= "" then
-        local okb, SH = pcall(require, "modules/module_books_shared")
+        local okb, SH = suiRequire("modules/module_books_shared")
         if okb and type(SH) == "table" and type(SH.getBookData) == "function" then
             local okd, bd = pcall(SH.getBookData, fp)
             if okd and type(bd) == "table" then
@@ -523,7 +546,7 @@ local function showCompactBookDetail(hs, opts)
 
     -- Cover (display only — no gesture handlers)
     local cover_widget
-    local okb, SH = pcall(require, "modules/module_books_shared")
+    local okb, SH = suiRequire("modules/module_books_shared")
     if on_device and type(fp) == "string" and fp ~= "" and okb and type(SH) == "table" then
         if type(SH.getBookCover) == "function" then
             cover_widget = SH.getBookCover(fp, cover_w, cover_h)

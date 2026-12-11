@@ -2,6 +2,10 @@
 
 `2-shortcutstoolbar-quick-shelf.lua`, newest first. Everything before 1.6.2 was moved here unchanged from the patch file on Nov 17, 2026 (the file kept no dates).
 
+## 1.6.6 (2026-12-10)
+
+- Works with SimpleUI 3.2.0 (it renamed its files): the shared book list, To Be Read and the reading stats are found under the new names, and the old ones on older SimpleUI.
+
 ## 1.6.5 (2026-11-28)
 
 - Book Panel › Hold A Book Opens (with OrbitShelf 2.2.14 or newer): Book Page (as before) or Reading Stats. A book with no stats yet opens its Book Page.

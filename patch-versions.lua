@@ -20,7 +20,7 @@
 -- duplicate is cleaned up.
 
 return {
-    ["2-ReadMastery-notify.lua"] = "1.0.6",
+    ["2-ReadMastery-notify.lua"] = "1.0.7",
     ["2-ReadMastery-quests.lua"] = "1.0.6",
     ["2-backup-patches.lua"] = "3.2.1",
     ["2-bookorbit-tweaks.lua"] = "2.17.1",
@@ -30,13 +30,13 @@ return {
     ["2-network-tweaks.lua"] = "1.13.1",
     ["2-quickmenu-toggle-state.lua"] = "1.0.5",
     ["2-readinginsights-tweaks.lua"] = "2.1.1",
-    ["2-readinglog-tweaks.lua"] = "2.10.1",
+    ["2-readinglog-tweaks.lua"] = "2.10.2",
     ["2-shelfsync-tweaks.lua"] = "1.14.3",
     ["2-screenshot-timer.lua"] = "1.0.0",
     ["2-shortcutstoolbar-icon-tweaks.lua"] = "1.17.3",
-    ["2-shortcutstoolbar-quick-shelf.lua"] = "1.6.5",
-    ["2-simpleui-sidepanel.lua"] = "1.0.44",
-    ["2-simpleui-tweaks.lua"] = "2.16.6",
+    ["2-shortcutstoolbar-quick-shelf.lua"] = "1.6.6",
+    ["2-simpleui-sidepanel.lua"] = "1.0.45",
+    ["2-simpleui-tweaks.lua"] = "2.16.7",
     ["2-track-reading-location.lua"] = "1.9.6",
     ["debug/2-zz-test-mode.lua"] = "1.0.4",
     ["2-tweaks-menu.lua"] = "1.2.0",

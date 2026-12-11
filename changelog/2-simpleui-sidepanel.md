@@ -3,6 +3,10 @@
 Newest first. Moved here from the patch in 1.0.37 (old entries unchanged; they had no dates).
 
 
+## 1.0.45 (2026-12-10)
+
+- Works with SimpleUI 3.2.0 (it renamed its files): the panel finds SimpleUI's shared book list, To Be Read and reading stats under the new names, and the old ones on older SimpleUI.
+
 ## 1.0.44 (2026-12-05)
 
 - A screenshot taken while the panel is open shows its "Screenshot saved" window on top again (it opened behind the panel, which had to be closed first). The same goes for any other popup that opens while the panel is up.
