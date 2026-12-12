@@ -1,7 +1,6 @@
 --[[
 2-zz-readinginsights-tweaks-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 2.2.0
-
+Version 2.2.1
 Watches Reading Insights Tweaks from outside and writes what it sees as
 tagged lines to the SHARED diagnostics log (shared log contract v1):
     koreader/diagnostics.log   (TAG "readinginsights-tweaks")
@@ -52,65 +51,13 @@ Safety nets in case you forget to delete it:
   - The shared log rotates at 2 MB (older part kept as diagnostics.log.old).
 It never changes the main patch's behaviour. The "zz" makes it load after it.
 
-Changelog
-  1.0.0  2026-10-04  First release.
-  1.1.0  2026-10-08  Tap-to-screen latency, e-ink refresh counts, query and
-                     cover-scaling timings, sleep/resume checks (time asleep,
-                     timers pending at suspend, sleep card on top), 10-minute
-                     session cap, 48-hour auto-expiry.
-  1.1.1  2026-10-09  Reports the tall_fit hook (Tweaks 1.1.3).
-  1.1.2  2026-10-11  Convention fixes: removed the 4Hz frozen-screen heartbeat
-                     (no-timers rule; freeze detection dropped, tap-to-screen
-                     latency still catches interaction stalls); timestamps now
-                     include the date; startup first line matches the required
-                     format; expiry writes one log line per start; touch() is
-                     pcall-wrapped so it can never throw past the originals.
-  1.1.3  2026-10-11  Shared notification contract v1: the two status notes
-                     (startup logging note, expiry delete-me note) resolve
-                     style through Network Tweaks' note, then ReadMastery's,
-                     then the default Notification widget.
-  1.1.4  2026-10-11  Shared log contract v1: all lines now go to the shared
-                     koreader/diagnostics.log (tagged "readinginsights-tweaks",
-                     256 KB rotation to diagnostics.log.old) instead of the
-                     patch's own ri-tweaks-diagnostics.log; line content and
-                     all gating unchanged.
-  1.1.5  2026-10-12  Shared-log rotation cap raised from 256 KB to 2 MB
-                     (TK-approved; identical cap across all diagnostics).
-  2.0.0  2026-10-16  For Tweaks 2.0.0: dropped the streak calendar grid/tap and
-                     sleep card watchers (those features were removed); hook
-                     report lists book_header and stats_calendar only; the
-                     suspend check reads Reading Insights 8's sleep screen
-                     field (_screensaver_widgets, falls back to the old name).
-  2.0.1  2026-10-22  One line per entry: messages and popups with line breaks
-                     are joined with " / " (they used to split into untagged
-                     lines), and the invisible text-direction marks around
-                     file paths are removed. Header reads "Version" like the
-                     other diagnostics.
-  2.1.0  2026-10-23  Shared perf core (the same block as the other
-                     diagnostics): slow timers, flashes and timers left
-                     waiting at sleep from Reading Insights Tweaks and
-                     Reading Insights, plus a once-a-minute perf line while
-                     a session is open. The 48 hours now start per version
-                     (kept in readinginsights-tweaks-diagnostics.state; the
-                     old setting is removed), so an update isn't already
-                     expired when it arrives.
-  2.1.1  2026-10-23  "db open ... (open now: N)" only counts connections whose
-                     close it can actually see. On this KOReader a connection
-                     doesn't take the close watcher, so the count only ever
-                     went up (52 after a few minutes) and looked like a leak.
-                     Those opens now say "(closes can't be watched here)" and
-                     the suspend line says so instead of a number.
-  2.1.2  2026-10-27  Wording pass (TK-approved): plainer Perf line description;
-                     no behavior change.
-  2.2.0  2026-11-14  Logging time and stop-after can be set in Add-ons ›
-                    Debugging (for all diagnostics or this one), and End
-                    Logging Now stops this log until the next start (debug
-                    timing contract v1). Defaults unchanged.
+Changelog: changelog/2-zz-readinginsights-tweaks-diagnostics.md
 ]]
 
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "readinginsights-tweaks"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -134,7 +81,7 @@ local logger = require("logger")
 local ok_time, ktime = pcall(require, "ui/time")
 local ok_up, userpatch = pcall(require, "userpatch")
 
-local DIAG_VERSION = "2.2.0"
+local DIAG_VERSION = "2.2.1"
 
 -- ---- Shared log contract v1 ---------------------------------------------------------------
 -- All diagnostics append timestamped, tagged lines to ONE file
@@ -884,19 +831,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -927,12 +897,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -957,6 +928,7 @@ local function perfLine(fmt, ...)
     return ok and line or tostring(fmt)
 end
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "Reading Insights (Tweaks)",
     targets = { "2-readinginsights-tweaks.lua", "readinginsights.koplugin/" },
     on = function() return true end, -- expired: this file returned before here

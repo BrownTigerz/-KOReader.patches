@@ -1,40 +1,8 @@
 --[[
 2-zz-readinglog-tweaks-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 1.2.0
+Version 1.2.2
 
-Changelog:
-  1.2.0 - Logging time and stop-after can be set in Add-ons › Debugging (for
-          all diagnostics or this one), and End Logging Now stops this log
-          until the next start (debug timing contract v1). Defaults unchanged.
-  1.1.5 - This year's finished books, once per window (the first time Year
-          in covers is drawn): finish day, reading days in the statistics
-          (and how many on or before the finish day), on the device or not,
-          and the total shown. For "Nothing finished this year yet" next to
-          "5 finished".
-  1.1.4 - Lighter: one line before each of the Activity card's drawing
-          steps and no shape or text lines, so it paints at close to normal
-          speed (1.1.3 slowed it so much the crash stopped coming).
-  1.1.3 - The Activity card in Dark Academia, one drawing step at a time:
-          each step with where in Reading Log's code it was asked for, and
-          inside a Dark Academia step each shape and text it paints (text:
-          where, on how big an image, colour ink, whether it was freed).
-          For the Pocket watch crash.
-  1.1.2 - Dark Academia step by step: while it's on, each card's build
-          and each card's paint is logged as it starts and ends ("A:"
-          lines). After a crash, the last start with no end names the card.
-  1.1.1 - Colours: each style change logs your theme and both accents
-          before and after, and a theme or accent changed any other way is
-          logged with what changed it. The window snapshot shows them too.
-  1.1.0 - Crash hunt: logs drawing that reaches past its canvas, each big
-          canvas (the Dashboard) painted onto the screen image (and when
-          it's done), pixels Reading Log caught past the edge, where a
-          downloaded style draws the tab bar, and every style change. Lines
-          are written straight away, so the last ones before a crash stay.
-          The window snapshot adds the style, Move Tab Row and Change Style
-          Each Month.
-  1.0.1 - Logs each card's source (Stock / BookOrbit / Both), Switch Cards
-          By and the paired cards (Reading Log Tweaks 2.8.0).
-  1.0.0 - First version.
+Changelog: changelog/2-zz-readinglog-tweaks-diagnostics.md
 
 Watches 2-readinglog-tweaks.lua from the outside and writes tagged lines
 ([readinglog-tweaks]) to the shared diagnostics log (shared log contract v1):
@@ -103,6 +71,7 @@ The "zz" makes it load after Reading Log Tweaks.
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "readinglog-tweaks"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -124,7 +93,7 @@ local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local ok_time, ktime = pcall(require, "ui/time")
 
-local DIAG_VERSION = "1.2.0"
+local DIAG_VERSION = "1.2.2"
 local DIAG_TAG = "readinglog-tweaks"   -- = the filename stem (Debugging Menu)
 local DATA = DataStorage:getDataDir()
 local STATE = DATA .. "/" .. DIAG_TAG .. "-diagnostics.state"
@@ -210,8 +179,8 @@ if not started then
     started = os.time()
     local f = io.open(STATE, "w")
     if f then f:write(DIAG_VERSION .. " started " .. started .. "\n") f:close() end
-    shared_log("==================== Reading Log Tweaks diagnostics %s first run ====================  [# started %d]",
-        DIAG_VERSION, started)
+    shared_log("==================== Reading Log Tweaks diagnostics %s first run ====================  (started %s)",
+        DIAG_VERSION, os.date("%b %d %I:%M %p", started))
 end
 if os.difftime(os.time(), started) > EXPIRE_S then
     shared_log("expired (first ran more than 24h ago): doing nothing. Delete this patch.")
@@ -249,6 +218,25 @@ end
 local function active()
     if window_open and elapsedS() >= WINDOW_S then closeWindow() end
     return window_open
+end
+
+-- 1.2.1: real memory next to Lua's (covers, images and fonts live outside Lua)
+local function readKB(path, key)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local v
+    for l in f:lines() do
+        v = l:match("^" .. key .. ":%s*(%d+)")
+        if v then break end
+    end
+    f:close()
+    return tonumber(v)
+end
+local function mb(kb) return kb and string.format("%.1f MB", kb / 1024) or "?" end
+local function memText()
+    return string.format("memory: Lua %s, KOReader %s, device free %s", mb(math.floor(mem())),
+        mb(readKB("/proc/self/status", "VmRSS")),
+        mb(readKB("/proc/meminfo", "MemAvailable") or readKB("/proc/meminfo", "MemFree")))
 end
 
 -- --------------------------------------------------------------------------
@@ -392,7 +380,8 @@ local function summary(why)
     log("settings writes: %d (%s) | home redraws asked: %d | BookOrbit list refreshes: %d",
         total_sets, #bits > 0 and table.concat(bits, ", ") or "none", stats.redraws, stats.bo_refreshes)
     local m = mem()
-    log("Lua memory: %d KB (was %d KB when the window opened)", math.floor(m), math.floor(stats.mem_open))
+    log("Lua memory: %d KB (was %d KB when the window opened) | %s",
+        math.floor(m), math.floor(stats.mem_open), memText())
 
     -- Hints: what the numbers suggest. A Clara Colour is the yardstick: older
     -- or slower devices take about 2-3 times as long.
@@ -1258,19 +1247,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -1301,12 +1313,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -1327,11 +1340,13 @@ end
 -- for, its warnings and errors, and timers it leaves waiting at sleep, plus a
 -- once-a-minute perf line, all inside the 15-minute window.
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "Reading Log Tweaks",
     targets = { MAIN_TAG },
     on = function() return active() end,
     log = log,
     errors = true,
+    extra = memText,
 })
 
 logger.info("readinglog tweaks diagnostics " .. DIAG_VERSION .. " loaded")

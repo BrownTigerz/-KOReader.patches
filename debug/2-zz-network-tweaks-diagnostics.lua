@@ -1,60 +1,7 @@
 --[[
 2-zz-network-tweaks-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 1.5.0
-
-Changelog:
-  1.5.0 - Logging time and stop-after can be set in Add-ons › Debugging (for
-          all diagnostics or this one), and End Logging Now stops this log
-          until the next start (debug timing contract v1). Defaults unchanged.
-  1.4.0 - Logs the routine lines Network Tweaks 1.13.0+ keeps out of
-          crash.log (Wi-Fi, SSH, Calibre, network list events) while
-          logging is on; they stop by themselves when the logging window
-          ends.
-  1.3.1 - Sleep breakdown: while KOReader hands out the sleep event,
-          every plugin's sleep handler is timed and the slow ones are
-          logged by name ("sleep: storefront 412 ms (main.lua:11464)"),
-          with the time no handler accounts for. Every full garbage
-          collection during it is timed and named by caller too, so the
-          Storefront sleep fix in Network Tweaks can be checked directly
-          (a skipped one shows as "skipped", one that ran with its time).
-          Handlers only show when KOReader reaches them through its
-          widgets; Storefront's own sleep hooks don't, its clean-ups do. Nothing is wrapped outside that moment.
-          24h expiry now keyed to this diagnostic's version, like the
-          others (a new version starts a new 24h; copying the same file
-          again doesn't).
-  1.3.0 - Shared perf core (same block as the other diagnostics):
-          every Network Tweaks timer timed (slow ones named with file and
-          line), screen updates and flashes it asks for, timers it leaves
-          waiting when the device sleeps, its warnings and errors, and a
-          once-a-minute perf line with Lua memory. During a test (network
-          list, sleep, wake), a timer holding the screen 250 ms+ or a tap
-          1 s+ is logged, whoever's.
-  1.2.5 - One line per entry: messages and popups with line breaks are
-          joined with " / " (they used to split into untagged lines), and
-          the invisible text-direction marks around file paths are
-          removed.
-  1.2.4 - Shared-log rotation cap raised 256 KB -> 2 MB
-          (SHARED_MAX_BYTES = 2 * 1024 * 1024, identical across all
-          diagnostics per TK).
-  1.2.3 - Adopted the shared log contract v1: lines now go to the shared
-          koreader/diagnostics.log (tag [network-tweaks]) instead of the
-          file's own network-tweaks-diagnostics.log. Rotation (2 MB,
-          .old) moved with it. Per-line +Nms offset kept on the content.
-  1.2.2 - Removed the 0.25s frozen-screen heartbeat (banned by the
-          no-timers rule); slow redraws are still timed from the
-          repaint hook. Fixed inside() never matching full-width
-          (x=0) banners. Suspend/wake/list-opener/NetworkMgr wrappers
-          now pcall their own logging, so a diagnostic error can never
-          break the original. Log lines carry the full date
-          (%Y-%m-%d %I:%M:%S %p). First line per start matches the
-          contract format; after expiry one line is written per start
-          and no note is shown. Expiry stamp moved to
-          network-tweaks-diagnostics.state (the old reader-settings
-          key is deleted on upgrade). Startup note uses the shared
-          Network Tweaks note style when Network Tweaks is present.
-          readAllEvents now preserves all of the original's return
-          values, like every other wrapper.
-  1.2.1 - Previous version (reviewed 2026-10-11).
+Version 1.5.2
+Changelog: changelog/2-zz-network-tweaks-diagnostics.md
 
 Watches Network Tweaks from the outside and writes what it sees, tagged
 [network-tweaks], to the shared koreader/diagnostics.log
@@ -107,6 +54,7 @@ How to use:
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "network-tweaks"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -122,7 +70,7 @@ local function dtEnded()
     return type(e) == "table" and (e["*"] or e[DT_ID]) and true or false
 end
 
-local DIAG_VERSION = "1.5.0"
+local DIAG_VERSION = "1.5.2"
 local ACTIVE_MINUTES = dtTime("window_min", 5)   -- logging window after each KOReader start
 local EXPIRES_HOURS = dtTime("expire_days", 1) * 24   -- after first install: no hooks at all
 
@@ -291,7 +239,7 @@ end
 
 log("==================== network-tweaks diagnostics %s started ====================", DIAG_VERSION)
 log("logging for %d min (until %s) | expires %s | log %s",
-    ACTIVE_MINUTES, os.date("%I:%M %p", stop_at),
+    ACTIVE_MINUTES, os.date(os.date("%j", stop_at) == os.date("%j") and "%I:%M %p" or "%b %d %I:%M %p", stop_at),
     os.date("%b %d %I:%M %p", first + EXPIRES_HOURS * 3600), SHARED_LOG)
 
 -- Network Tweaks 1.13.0+ hands its routine lines here while logging
@@ -857,19 +805,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                o.log("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                o.log("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -900,12 +871,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -923,6 +895,7 @@ end
 
 -- Network Tweaks' own file
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "Network Tweaks",
     targets = { "2-network-tweaks.lua" },
     log = log,

@@ -1,62 +1,7 @@
 --[[
 2-zz-shortcutstoolbar-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 1.2.0
-
-Changelog:
-  1.2.0  - Logging time and stop-after can be set in Add-ons › Debugging (for
-           all diagnostics or this one), and End Logging Now stops this log
-           until the next start (debug timing contract v1). Defaults
-           unchanged.
-  1.1.0  - Shared perf core (the same block as the other diagnostics):
-           Shortcuts Toolbar and Icon Tweaks timers that hold the screen
-           80 ms+, flashes they ask for, timers left waiting at sleep, and
-           a once-a-minute perf line, inside the 5-minute window. The
-           24 hours now start per version (the state file keeps the
-           version), so an update isn't already expired when it arrives.
-  1.0.11 - One line per entry: messages and popups with line breaks are
-           joined with " / " (they used to split into untagged lines), and
-           the invisible text-direction marks around file paths are
-           removed.
-  1.0.10 - Bluetooth lookup check: logs where icon tweaks found the Kobo
-           plugin's Bluetooth (or that it didn't), plus what's actually
-           there: plugin entries named like "kobo", whether they carry the
-           Bluetooth part, and the plugin's loaded Bluetooth modules.
-  1.0.9 - Fix: a menu toggle reading "off" was logged as "unknown".
-          Also times icon tweaks 1.14.1's Follow Bluetooth reads, and logs
-          when a library Menu Action shortcut opens a second copy of the
-          menu (the stuck-menu bug 1.14.1 fixes).
-  1.0.8 - Times icon tweaks 1.14.0's Follow Menu Toggle: each read of a
-          menu item's ✓ (e.g. Kobo plugin Bluetooth, which runs a D-Bus
-          query), its result, and how many reads per toolbar build.
-  1.0.7 - Watches icon tweaks 1.13.0's close-on-sleep: which top menus
-          were open when the sleep screen was set up, how long closing
-          them took, and flags any still open at sleep or on wake.
-  1.0.6 - Shared-log rotation cap raised from 256 KB to 2 MB
-          (SHARED_MAX_BYTES = 2 * 1024 * 1024, identical across all
-          diagnostics per the shared-log contract).
-  1.0.5 - Shared log contract v1: lines now go to the shared
-          koreader/diagnostics.log with a [shortcutstoolbar] tag and
-          2 MB rotation (older part kept as diagnostics.log.old).
-          The +Nms timing column stays on the line content. The expiry
-          stamp moved to shortcutstoolbar-diagnostics.state.
-  1.0.4 - Shared notification contract v1: the "done" note now routes
-          through shared_note() (Network Tweaks banner style, then
-          ReadMastery notify style, then the stock Notification widget),
-          never over the sleep screen.
-  1.0.3 - Restored the SSH/Calibre event names dropped in 1.0.2: they ARE
-          real KOReader broadcast handlers (SSH.koplugin implements
-          onToggleSSHServer; calibre.koplugin implements
-          onStartWirelessConnection / onCloseWirelessConnection), and the
-          icon patch itself broadcasts them for toggle shortcuts. The
-          1.0.2 removal was based on a frontend/-only grep that missed
-          plugins/ -- corrected.
-  1.0.2 - No timers of its own: the 5-minute window now closes on elapsed
-          time checked at every hooked call (per the "No timers" spec).
-          Dated log timestamps. Night-mode reading falls back the same
-          way the icon patch does. Expiry stamp rides in the start banner.
-          "Expired" line written once per start after expiry. Dropped the
-          dead SSH/Calibre event names (not real KOReader events).
-  1.0.1 - First version.
+Version 1.2.1
+Changelog: changelog/2-zz-shortcutstoolbar-diagnostics.md
 
 Watches 2-shortcutstoolbar-icon-tweaks.lua from the outside and writes
 tagged lines ([shortcutstoolbar]) to the shared diagnostics log
@@ -122,6 +67,7 @@ The "zz" makes it load after the icon tweaks patch.
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "shortcutstoolbar"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -145,7 +91,7 @@ local logger = require("logger")
 local userpatch = require("userpatch")
 local ok_time, ktime = pcall(require, "ui/time")
 
-local DIAG_VERSION = "1.2.0"
+local DIAG_VERSION = "1.2.1"
 local STATE = DataStorage:getDataDir() .. "/shortcutstoolbar-diagnostics.state"
 
 -- Shared log contract v1: all diagnostics append timestamped, tagged lines
@@ -943,19 +889,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -986,12 +955,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -1011,6 +981,7 @@ end
 -- timers it leaves waiting at sleep, plus a once-a-minute perf line, all
 -- inside the 5-minute window.
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "Shortcuts Toolbar (Icon Tweaks)",
     targets = { "2-shortcutstoolbar-icon-tweaks.lua", "shortcutstoolbar.koplugin/" },
     on = function() return active() end,

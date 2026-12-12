@@ -2,6 +2,14 @@
 
 `2-simpleui-tweaks.lua`, newest first. Everything before 2.16.2 was moved here unchanged from the patch file on Nov 15, 2026 (the file kept no dates).
 
+## 2.16.9 (2026-12-11)
+
+- Home Screen Opens On: Page 1 can be chosen now. Picking Page 1 used to save the same as "SimpleUI's own", so the wake fix (and opening on page 1) never ran for page 1. The menu now has **SimpleUI's Own** as its own first row (keeps the page you were on after sleep; what everyone who never picked a page has) and real Page 1, Page 2… rows below. Anyone who had picked Page 1 before shows as SimpleUI's Own and picks Page 1 once again (updates don't change saved settings). The menu line says "Home Screen Opens On: SimpleUI's Own" or the page.
+
+## 2.16.8 (2026-12-11)
+
+- Home Screen Opens On now does what it was added for (TK): with a page chosen, every wake outside a book lands on the home screen on that page. Before, it only applied when the home screen was opened fresh, and SimpleUI keeps whatever is showing at wake: sleeping on home page 2 woke on page 2, and sleeping in Bookshelf woke in Bookshelf. Now Bookshelf is closed the way Close Bookshelf does (only with SimpleUI's Start With Home Screen on) and the home screen turns to the chosen page once SimpleUI's own wake steps are done. A menu or dialog left open stays on top, a book stays a book, and with "Page 1 (SimpleUI's own)" nothing changes. Works with SimpleUI 3.2 and 3.1.
+
 ## 2.16.7 (2026-12-10)
 
 - Works with SimpleUI 3.2.0, which renamed its files (`modules/module_x` → `modules/sui_module_x`, the critter's files, the quotes and the stats provider). Every place Tweaks finds a SimpleUI file tries the new name first, then the old one, so it still works with 3.1 and 3.0.

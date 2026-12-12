@@ -1,7 +1,6 @@
 --[[
 2-zz-debugging-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 1.3.0
-
+Version 1.3.3
 Watches 2-debugging-menu.lua from the outside and writes what it sees to:
     koreader/debugging-diagnostics.log
 (Kobo: .adds/koreader/debugging-diagnostics.log)
@@ -10,6 +9,8 @@ first-run time).
 
 It changes nothing in the Debugging menu or in any other diagnostic. It
 records:
+  • (1.3.2) Every restart from anywhere: who asked, and whether the
+    "Restarting..." note showed.
   • Start-up check: the Debugging menu's version (header vs code), whether
     its first-start switch-off has run, and where the menu shows (Add-ons
     or Tools).
@@ -58,59 +59,13 @@ source for quoted log paths that start with a slash. debug-all.log is the
 menu's own file, so its path below is joined without that slash in the
 quotes; otherwise the menu would count it as this diagnostic's log.
 
-Changelog
-  1.3.0 (2026-11-14) - Logging time and stop-after can be set in Add-ons ›
-                       Debugging (for all diagnostics or this one), and End
-                       Logging Now stops this log until the next start (debug
-                       timing contract v1). Defaults unchanged.
-  1.2.1 (2026-10-23) - Same rule as Debugging menu 1.3.4: files named after
-                       a diagnostic itself (.log.firstload, .stamp, -meta.lua)
-                       belong to it, so they're no longer flagged ORPHAN and
-                       its delete checks expect them to go.
-  1.2.0 (2026-10-23) - Shared perf core (the same block as the other
-                       diagnostics): Debugging menu timers that hold the
-                       screen 80 ms+, flashes it asks for, timers left
-                       waiting at sleep, and a once-a-minute perf line,
-                       inside the 15-minute window, in this log. The 24
-                       hours now start per version (the state file keeps
-                       the version), so an update isn't already expired
-                       when it arrives.
-  1.1.8 (2026-10-22) - One line per entry: messages and popups with line
-                       breaks are joined with " / " (they used to split
-                       into untagged lines), and the invisible text-
-                       direction marks around file paths are removed.
-  1.1.7  Fix: sourceStates() was called inside collect() before its local
-         declaration, hitting a nil global ("attempt to call a nil value")
-         and killing the diagnostics inventory + delete-safety checks.
-         Forward-declared now.
-  1.1.6  Log cap 256 KB -> 2 MB (shared-log headroom for all-on runs).
-  1.1.5  Orphaned diagnostic .state deletes are legitimate now (menu
-         sweeps them) — no longer flagged.
-  1.1.4  Delete all logs now removes any .log except version.log/crash.log:
-         no longer flags those deletes as unexpected; state files count as
-         owned; orphan note reworded.
-  1.1.3  Shared log contract v1: the menu rewriting diagnostics.log (tag
-         filtering) is a recognized write, not unexpected; Combine check
-         counts the shared log once; identical log prefixes no longer flag
-         as overlaps.
-  1.1.2  The one status note goes through the shared notification
-         contract v1 (Network Tweaks / ReadMastery style when installed,
-         stock popup otherwise).
-  1.1.1  Wraps lfs.mkdir too (the menu creates patches/debug/ on the first
-         switch-off); the ownership scan is cached across a delete burst;
-         start-up line uses Device.screen.night_mode (Device.night_mode
-         was a dead argument).
-  1.1.0  Diagnostic standard: 15-minute window from start-up (was 5 minutes
-         from the first menu open), 24h expiry kept in
-         debugging-diagnostics.state with one line per start once expired,
-         no timers of its own, date + 12-hour time on every line, standard
-         start line, one note per start, own logging can't break the menu.
-  1.0.0  First version.
+Changelog: changelog/2-zz-debugging-diagnostics.md
 ]]
 
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "debugging"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -133,7 +88,9 @@ local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local ok_time, ktime = pcall(require, "ui/time")
 
-local DIAG_VERSION = "1.3.0"
+local DIAG_VERSION = "1.3.3"
+-- 1.3.3 (TK): the Test Mode patch is the Debugging menu's own to move (its Test Mode switch)
+local TEST_MODE = "2-zz-test-mode.lua"
 local LOG = DataStorage:getDataDir() .. "/debugging-diagnostics.log"
 local DATA = DataStorage:getDataDir()
 local STATE = DATA .. "/debugging-diagnostics.state"
@@ -453,7 +410,12 @@ local function inventory(why)
         flag("HIDDEN from the menu (needs a number prefix like 2-): %s", h:sub(#PATCHES + 2))
     end
     for _i, s in ipairs(stray) do
-        flag("in patches/debug/ but not a diagnostic: %s (won't load there, not listed in the menu)", s)
+        -- 1.3.3 (TK): Test Mode's patch lives here while off, and the menu's Test Mode switch moves it
+        if s == TEST_MODE then
+            log("Test Mode patch in patches/debug/: off (Debugging › Test Mode turns it on)")
+        else
+            flag("in patches/debug/ but not a diagnostic: %s (won't load there, not listed in the menu)", s)
+        end
     end
     for _i, a in ipairs(all) do
         for _j, c in ipairs(all) do
@@ -714,7 +676,7 @@ local function concern(kind, p)
     if p:sub(1, #DATA + 1) ~= DATA .. "/" then return "outside koreader/" end
     local d, n = dirOf(p), baseName(p)
     if d == PATCHES or d == OFF_DIR then
-        if n:find("%.lua") and not isDiag(n) then return "not a diagnostic patch" end
+        if n:find("%.lua") and not isDiag(n) and n ~= TEST_MODE then return "not a diagnostic patch" end
         return nil
     end
     if d ~= DATA and d ~= SETTINGS_DIR then return "unexpected folder" end
@@ -832,6 +794,52 @@ if type(UIManager.askForRestart) == "function" then
             end)
         end
         return orig(self, ...)
+    end
+end
+
+-- 1.3.2 (TK): every restart from anywhere, who asked, and whether the Debugging
+-- Menu's "Restarting..." showed; each crash.log "exit code: 85" should match one
+do
+    local asker
+    local function caller()
+        for lvl = 3, 14 do
+            local info = debug.getinfo(lvl, "Sl")
+            if not info then break end
+            local src = tostring(info.short_src or "?")
+            if info.what ~= "C" and not src:find("^frontend/") and not src:find("%-diagnostics%.lua")
+                and not src:find("2%-debugging%-menu") then
+                return src .. ":" .. tostring(info.currentline or "?")
+            end
+        end
+        return "KOReader"
+    end
+    local traced = false
+    local function trace(how)
+        if traced or not on() then return end
+        traced = true
+        pcall(log, "restart: %s, asked by %s | Restarting note: %s", how, asker or caller(),
+            UIManager._restarting_note and "yes" or "no (Debugging Menu 1.6.1+ / OrbitShelf 2.2.18+ not loaded)")
+    end
+    local orig_ask = UIManager.askForRestart
+    if type(orig_ask) == "function" then
+        UIManager.askForRestart = function(self, ...)
+            if on() then asker = caller() end
+            return orig_ask(self, ...)
+        end
+    end
+    local orig_restart = UIManager.restartKOReader
+    if type(orig_restart) == "function" then
+        UIManager.restartKOReader = function(self, ...)
+            trace("restartKOReader")
+            return orig_restart(self, ...)
+        end
+    end
+    local orig_broadcast = UIManager.broadcastEvent
+    if type(orig_broadcast) == "function" then
+        UIManager.broadcastEvent = function(self, ev, ...)
+            if type(ev) == "table" and ev.handler == "onRestart" then trace("Restart event") end
+            return orig_broadcast(self, ev, ...)
+        end
     end
 end
 
@@ -1079,19 +1087,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -1122,12 +1153,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -1147,6 +1179,7 @@ end
 -- flashes it asks for, timers it leaves waiting at sleep, and a
 -- once-a-minute perf line, all inside the 15-minute window.
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "Debugging menu",
     targets = { "2-debugging-menu.lua" },
     on = function() return on() end,

@@ -1,7 +1,6 @@
 --[[
 2-zz-tweaks-menu-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 1.2.0
-
+Version 1.2.2
 Watches the Add-ons menu patch (2-tweaks-menu.lua) from outside and writes
 tagged lines (shared log contract v1) to the shared diagnostics log:
     koreader/diagnostics.log
@@ -53,53 +52,13 @@ events and settings writes from the outside. Outside the logging window every
 hook just passes straight through. The "zz" makes it load after
 2-tweaks-menu.lua.
 
-Changelog:
-  1.2.0  2026-11-14  Logging time and stop-after can be set in Add-ons ›
-                     Debugging (for all diagnostics or this one), and End
-                     Logging Now stops this log until the next start (debug
-                     timing contract v1). Defaults unchanged.
-  1.1.1  2026-10-30  Finds Add-ons 1.1.0's "Arrange Add-ons" entry as well
-                     as the older "Choose what's in Add-ons".
-  1.1.0  2026-10-23  Shared perf core (the same block as the other
-                     diagnostics): Add-ons timers that hold the screen
-                     80 ms+, flashes it asks for, timers left waiting at
-                     sleep, and a once-a-minute perf line, inside the
-                     logging window. The 3 days now start per version (the
-                     .stamp keeps the version), so an update isn't already
-                     expired when it arrives.
-  1.0.6  2026-10-22  One line per entry: messages and popups with line
-                     breaks are joined with " / " (they used to split into
-                     untagged lines), and the invisible text-direction
-                     marks around file paths are removed.
-  1.0.5  2026-10-12  Shared-log rotation cap raised from 256 KB to 2 MB
-                      (SHARED_MAX_BYTES = 2 * 1024 * 1024, identical in all
-                      12 diagnostics). Per-patch 256 KB write cap unchanged.
-  1.0.4  2026-10-11  Correctness walk now descends each tab page (the built
-                      menu is an array of tab-content arrays, so the old walk
-                      never reached the Add-ons chooser); chooser detection
-                      matches the title-case "Choose What's In Add-ons" from
-                      Tweaks Menu v1.0.4 as well as the old sentence case.
-  1.0.3  2026-10-11  Shared log contract v1: log lines go to the shared
-                      koreader/diagnostics.log tagged [tweaks-menu] instead
-                      of tweaks-menu-diagnostics.log; per-patch 256 KB write
-                      cap kept, the shared file rotates to diagnostics.log.old.
-  1.0.2  2026-10-11  Shared notification contract v1: status notes first try
-                      Network Tweaks' then ReadMastery's notification style,
-                      falling back to the stock notification; nothing is shown
-                      over the sleep screen.
-  1.0.1  2026-10-11  Spec compliance: date on every log line; first line in
-                      the prescribed "started" format; expiry writes one line
-                      to the diagnostics log; no scheduleIn — the end-of-window
-                      summary is written by the next menu build after the
-                      window closes; header documents every pass-through hook;
-                      build-timing state saved/restored around re-entrant
-                      menu builds.
-  1.0.0  2026-10-08  First release.
+Changelog: changelog/2-zz-tweaks-menu-diagnostics.md
 ]]
 
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "tweaks-menu"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -115,7 +74,7 @@ local function dtEnded()
     return type(e) == "table" and (e["*"] or e[DT_ID]) and true or false
 end
 
-local PATCH_VERSION = "1.2.0"
+local PATCH_VERSION = "1.2.2"
 
 local WINDOW_S  = dtTime("window_min", 10) * 60          -- logging window after KOReader starts
 local EXTEND_S  = 3 * 60           -- menu use keeps it open this much longer
@@ -324,7 +283,8 @@ pcall(function() model = require("device").model end)
 
 log("==================== tweaks-menu diagnostics v%s started ====================", PATCH_VERSION)
 log("KOReader %s on %s | logging until %s (up to %s if menus are in use)",
-    q(kover), q(model), os.date("%I:%M %p", deadline), os.date("%I:%M %p", hard_end))
+    q(kover), q(model), os.date(os.date("%j", deadline) == os.date("%j") and "%I:%M %p" or "%b %d %I:%M %p", deadline),
+    os.date(os.date("%j", hard_end) == os.date("%j") and "%I:%M %p" or "%b %d %I:%M %p", hard_end))
 log("diagnostics first ran %s, stops for good %s",
     os.date("%b %d %I:%M %p", first_run), os.date("%b %d %I:%M %p", first_run + EXPIRE_S))
 
@@ -887,19 +847,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -930,12 +913,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -955,6 +939,7 @@ end
 -- flashes it asks for, timers it leaves waiting at sleep, and a
 -- once-a-minute perf line, all inside the logging window.
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "Add-ons menu",
     targets = { "2-tweaks-menu.lua" },
     on = function() return active() end,

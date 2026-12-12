@@ -1,7 +1,7 @@
 --[[
 2-simpleui-tweaks.lua - SimpleUI Tweaks, a KOReader user patch for SimpleUI
 (simpleui.koplugin)
-Version 2.16.7
+Version 2.16.9
 
 Colours, bold, section title styling and Night Mode "day look" for the
 SimpleUI home screen, nav bar and status bar.
@@ -15,7 +15,7 @@ Colours are picked as they look ON SCREEN; Night Mode inversion is handled.
 Changelog: changelog/2-simpleui-tweaks.md (in the patches repo)
 ]]
 
-local VERSION = "2.16.7"
+local VERSION = "2.16.9"
 
 -- SimpleUI 3.2 renamed its module files (modules/module_x -> modules/sui_module_x,
 -- modules/critter/x -> modules/critter/sui_x, module_stats_provider ->
@@ -2627,7 +2627,7 @@ local function patchEngine(E)
                 local n, uv = debug.getupvalue(v, i)
                 if n == nil then break end
                 if type(uv) == "table" then
-                    for _i, m in pairs(uv) do
+                    for _j, m in pairs(uv) do
                         if type(m) == "function" and tryFn(m) then done = true break end
                     end
                 end
@@ -3152,7 +3152,91 @@ local function homePages()
     return pages, hidden, R
 end
 
+-- The chosen page as SimpleUI numbers the pages it shows (hidden ones skipped);
+-- nil when SimpleUI's Own is picked (0)
+local function chosenShown()
+    local want = tonumber(cfg.open_on_page) or 0
+    if want < 1 then return nil end
+    local pages, hidden = homePages()
+    local total = pages and #pages or 1
+    hidden = hidden or {}
+    local shown = 1
+    if want <= total and not hidden[want] then
+        shown = want
+        for i = 1, want - 1 do if hidden[i] then shown = shown - 1 end end
+    end
+    return shown
+end
+
+-- 2.16.8 (TK Dec 11): with a page chosen, every wake outside a book lands on the
+-- home screen on that page. SimpleUI goes to page 1 after wake only when the home
+-- screen wasn't showing, keeps the page when it was, and leaves any window over the
+-- Library on top (Bookshelf's shelf too). Here: Bookshelf on top is closed the way
+-- Close Bookshelf does (only with Start With Home Screen on, so SimpleUI then shows
+-- the home screen), and once SimpleUI's wake work is done the home screen is turned
+-- to the chosen page. Menus and dialogs left open stay; a book stays a book.
+local function liveHome()
+    local SE = package.loaded["engines/sui_screen_engine"]
+    if type(SE) ~= "table" then return nil end
+    local inst
+    if type(SE.visible) == "function" then inst = SE.visible("hs")
+    elseif type(SE.getInstance) == "function" then inst = SE.getInstance("hs") end
+    if type(inst) ~= "table" or inst._parked then return nil end
+    return inst
+end
+
+local function bookshelfOnTop()
+    local UIManager = orig_require("ui/uimanager")
+    local stack = UIManager._window_stack
+    if type(stack) ~= "table" then return nil end
+    for i = #stack, 1, -1 do
+        local w = stack[i] and stack[i].widget
+        if type(w) == "table" and not w.toast and w.name ~= "ScreenSaver" then
+            if w.name == "bookshelf" and type(w.onClose) == "function" then return w end
+            return nil -- something else is on top: leave it
+        end
+    end
+    return nil
+end
+
+local wake_installed = false
+local function installWake()
+    if wake_installed then return end
+    local RR = package.loaded["infra/patches/sui_reader_return_patches"] or package.loaded["infra/sui_patches"]
+    if type(RR) ~= "table" or type(RR.showHSAfterResume) ~= "function" or ours[RR.showHSAfterResume] then return end
+    wake_installed = true
+    local orig = RR.showHSAfterResume
+    RR.showHSAfterResume = mine(function(plugin, force, ...)
+        local shown = chosenShown()
+        local RUI = package.loaded["apps/reader/readerui"]
+        local in_book = RUI and RUI.instance
+        if shown and not in_book then
+            local Config = package.loaded["infra/sui_config"]
+            local start_home = type(Config) == "table" and type(Config.isStartWithHomescreen) == "function"
+                and Config.isStartWithHomescreen()
+            local bs = start_home and bookshelfOnTop()
+            if bs then pcall(bs.onClose, bs) end
+        end
+        local res = (function(...) return { n = select("#", ...), ... } end)(orig(plugin, force, ...))
+        if shown and (force or not in_book) then
+            -- after SimpleUI's own wake steps (it shows the home screen on a 0 s timer)
+            local UIManager = orig_require("ui/uimanager")
+            UIManager:scheduleIn(0, function()
+                local RUI2 = package.loaded["apps/reader/readerui"]
+                if RUI2 and RUI2.instance then return end
+                local hs = liveHome()
+                local now_shown = chosenShown()
+                if hs and now_shown and hs._current_page ~= now_shown and type(hs._setPage) == "function" then
+                    pcall(hs._setPage, hs, now_shown)
+                end
+            end)
+        end
+        return unpack(res, 1, res.n)
+    end)
+end
+
 local function hookHomePages(w)
+    installWake()
     local owner = getmetatable(w)
     for _i = 1, 8 do
         if type(owner) ~= "table" or rawget(owner, "_updatePage") ~= nil then break end
@@ -3165,18 +3249,8 @@ local function hookHomePages(w)
             if self._pfx ~= HS_PFX then return orig(self, ...) end
             if not self._sui_hp_opened then
                 self._sui_hp_opened = true
-                local want = tonumber(cfg.open_on_page) or 0
-                if want >= 1 and not hp_kept[self._id] then
-                    local pages, hidden = homePages()
-                    local total = pages and #pages or 1
-                    hidden = hidden or {}
-                    local shown = 1
-                    if want <= total and not hidden[want] then
-                        shown = want
-                        for i = 1, want - 1 do if hidden[i] then shown = shown - 1 end end
-                    end
-                    self._current_page = shown
-                end
+                local shown = chosenShown()
+                if shown and not hp_kept[self._id] then self._current_page = shown end
                 hp_kept[self._id] = nil
             end
             return orig(self, ...)
@@ -3802,7 +3876,7 @@ local function buildMenu()
     -- Colours > Progress colours for
     local accent_items = {}
     for _i, id in ipairs({ "reading_goals", "reading_stats", "currently" }) do
-        for _i, m in ipairs(ALL_MODULES) do
+        for _j, m in ipairs(ALL_MODULES) do
             if m[1] == id then
                 accent_items[#accent_items + 1] = item(m[2], toggle(accentMods, id, askRestart))
             end
@@ -4209,9 +4283,10 @@ local function buildMenu()
             {
                 text_func = function()
                     local n = tonumber(cfg.open_on_page) or 0
-                    return string.format(_("Home Screen Opens On: Page %d"), n < 1 and 1 or n)
+                    if n < 1 then return _("Home Screen Opens On: SimpleUI's Own") end
+                    return string.format(_("Home Screen Opens On: Page %d"), n)
                 end,
-                help_text = _("The page the home screen opens on. Coming back from a tab keeps the page you were on; tapping Home while on the home screen goes back to this page. A page hidden in SimpleUI's page list can't be picked; if the chosen one gets hidden, the home screen opens on its first page. Home screen only, not Custom Screens."),
+                help_text = _("The page the home screen opens on, and comes back to after sleep: waking on another home page or in Bookshelf lands here (a book stays a book; a menu left open stays open). SimpleUI's Own leaves it to SimpleUI, which keeps the page you were on after sleep. Coming back from a tab keeps the page you were on; tapping Home while on the home screen goes back to this page. A page hidden in SimpleUI's page list can't be picked; if the chosen one gets hidden, the home screen opens on its first page. Home screen only, not Custom Screens."),
                 sub_item_table_func = function()
                     local pages, hidden, R = CF.pages.homePages()
                     pages, hidden = pages or { {} }, hidden or {}
@@ -4224,24 +4299,35 @@ local function buildMenu()
                         end
                         local more = #(pages[i] or {}) > #names and #names > 0 and ", ..." or ""
                         local t
-                        if i == 1 and #names == 0 then t = _("Page 1 (SimpleUI's own)")
-                        elseif #names == 0 then t = string.format(_("Page %d"), i)
+                        if #names == 0 then t = string.format(_("Page %d"), i)
                         else t = string.format(_("Page %d: %s%s"), i, table.concat(names, ", "), more) end
                         if hidden[i] then t = t .. " " .. _("(hidden in SimpleUI)") end
                         return t
                     end
-                    local opts = {}
+                    -- 2.16.9 (TK, m-text Dec 11): SimpleUI's Own is its own row, so Page 1 can be
+                    -- chosen (before, picking Page 1 saved 0 = SimpleUI's own and did nothing)
+                    local opts = {
+                        {
+                            text = _("SimpleUI's Own (keeps the page you were on after sleep)"),
+                            radio = true,
+                            checked_func = function() return (tonumber(cfg.open_on_page) or 0) < 1 end,
+                            callback = function()
+                                cfg.open_on_page = 0
+                                saveConfig()
+                            end,
+                            separator = true,
+                        },
+                    }
                     for i = 1, #pages do
                         opts[#opts + 1] = {
                             text = label(i),
                             radio = true,
                             enabled_func = function() return not hidden[i] end,
                             checked_func = function()
-                                local n = tonumber(cfg.open_on_page) or 0
-                                return (n < 1 and 1 or n) == i
+                                return (tonumber(cfg.open_on_page) or 0) == i
                             end,
                             callback = function()
-                                cfg.open_on_page = (i == 1) and 0 or i
+                                cfg.open_on_page = i
                                 saveConfig()
                             end,
                         }

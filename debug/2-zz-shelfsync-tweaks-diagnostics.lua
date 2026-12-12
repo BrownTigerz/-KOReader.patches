@@ -1,7 +1,6 @@
 --[[
 2-zz-shelfsync-tweaks-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 1.3.0
-
+Version 1.3.3
 Watches ShelfSync and ShelfSync tweaks from the outside and writes what it
 sees as [shelfsync]-tagged lines to the SHARED diagnostics log
 (shared log contract v1):
@@ -12,37 +11,7 @@ It changes nothing: every hook calls the real function and only writes a
 line. It doesn't touch 2-shelfsync-tweaks.lua. The "zz" makes it load after
 it, so it sees the tweaks' hooks too.
 
-Changelog:
-  1.3.0  Logging time and stop-after can be set in Add-ons › Debugging (for
-         all diagnostics or this one), and End Logging Now stops this log
-         until the next start (debug timing contract v1). Defaults unchanged.
-  1.2.0  Logs the routine lines ShelfSync tweaks 1.12.0+ keeps quiet in
-         crash.log (Goodreads search fallback, token retries, progress
-         retries) while logging is on; they stop by themselves when the
-         logging window ends.
-  1.1.0  Shared perf core (same block as the other diagnostics): every
-         timer from ShelfSync and the tweaks is timed (slow ones logged),
-         screen updates and flashes they ask for, the timers they leave
-         waiting when the device sleeps, and a once-a-minute perf line with
-         Lua memory and isActive() calls. The 0.25 s freeze heartbeat and
-         the 60 s memory timer are gone (no-timers rule): while ShelfSync
-         is busy, a timer holding the screen 250 ms+ (with its file) or a
-         tap 1 s+ is logged instead.
-  1.0.7  One line per entry: messages and popups with line breaks are
-         joined with " / " (they used to split into untagged lines), and
-         the invisible text-direction marks around file paths are removed.
-  1.0.6  Shared log rotation cap raised from 256 KB to 2 MB
-         (SHARED_MAX_BYTES = 2 * 1024 * 1024), per TK — all 12 diagnostics
-         use the identical value.
-  1.0.5  Shared log contract v1: tagged lines now go to the shared
-         koreader/diagnostics.log (rotation to diagnostics.log.old at
-         256 KB) instead of a per-patch log file.
-  1.0.4  Spec alignment: date in every timestamp, spec-format start line,
-         LOG_NAME as one plain quoted string; memSample no longer keeps its
-         60 s chain alive while the device sleeps (parks and resumes on
-         wake); mask() also masks token-ish URL query params (?token=,
-         &api_key=).
-  1.0.0-1.0.3  Earlier drafts (no changelog kept).
+Changelog: changelog/2-zz-shelfsync-tweaks-diagnostics.md
 
 Switches itself off, in case it's forgotten:
   - logs for the first 10 minutes after each KOReader start (long enough to
@@ -102,6 +71,7 @@ How to use:
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "shelfsync-tweaks"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -129,7 +99,7 @@ local logger = require("logger")
 local userpatch = require("userpatch")
 local ok_time, ktime = pcall(require, "ui/time")
 
-local VERSION = "1.3.0"
+local VERSION = "1.3.3"
 -- Shared log contract v1: all diagnostics append timestamped, tagged lines
 -- to ONE file (koreader/diagnostics.log) so a full test run reads as a
 -- single chronological log. Rotation at 2 MB, older part kept as
@@ -171,16 +141,37 @@ local FILE_NAME = "2-zz-shelfsync-tweaks-diagnostics.lua"
 -- --------------------------------------------------------------------------
 
 -- Keyed to this file's timestamp: copying a fresh copy in starts a new 24h.
-local FIRST_KEY = "shelfsync_tweaks_diagnostics_first_run"
+-- 1.3.3: kept in a .state file like the other diagnostics (was a KOReader setting,
+-- which the Debugging Menu's Restart Timers couldn't clear): version on line 1,
+-- the file's modified time on line 2, the first run on line 3
+local STATE_FILE = DataStorage:getDataDir() .. "/shelfsync-tweaks-diagnostics.state"
 local me = DataStorage:getDataDir() .. "/patches/" .. FILE_NAME
 local mtime = lfs.attributes(me, "modification") or 0
-local stamp = G_reader_settings:readSetting(FIRST_KEY)
-if type(stamp) ~= "table" or stamp.mtime ~= mtime then
-    stamp = { first = os.time(), mtime = mtime }
-    G_reader_settings:saveSetting(FIRST_KEY, stamp)
+pcall(function()
+    if G_reader_settings:readSetting("shelfsync_tweaks_diagnostics_first_run") ~= nil then
+        G_reader_settings:delSetting("shelfsync_tweaks_diagnostics_first_run")
+    end
+end)
+local stamp
+do
+    local f = io.open(STATE_FILE, "r")
+    if f then
+        local v, m, t = f:read("*l"), tonumber(f:read("*l")), tonumber(f:read("*l"))
+        f:close()
+        if v == VERSION and m == mtime and t and t <= os.time() then stamp = { first = t } end
+    end
+end
+-- 1.3.2: a new version (or a new copy) starts over too
+if not stamp then
+    stamp = { first = os.time() }
+    local f = io.open(STATE_FILE, "w")
+    if f then f:write(VERSION, "\n", tostring(mtime), "\n", tostring(stamp.first), "\n") f:close() end
 end
 local first = stamp.first
 if os.time() - first > EXPIRES_HOURS * 3600 then
+    -- 1.3.2: say so in diagnostics.log, so a silent log isn't a mystery
+    shared_log("shelfsync-tweaks diagnostics %s: Stop After is up (started %s); nothing logged."
+        .. " A new version of this file starts over.", VERSION, os.date("%b %d %I:%M %p", first))
     UIManager:nextTick(function()
         pcall(function()
             require("ui/widget/notification"):notify("ShelfSync diagnostics expired: delete " .. FILE_NAME)
@@ -296,7 +287,7 @@ local is_active_calls = 0
 
 log("==================== shelfsync-tweaks diagnostics %s started ====================", VERSION)
 log("logging for %d min (until %s) | expires %s | log: %s",
-    ACTIVE_MINUTES, os.date("%I:%M %p", stop_at),
+    ACTIVE_MINUTES, os.date(os.date("%j", stop_at) == os.date("%j") and "%I:%M %p" or "%b %d %I:%M %p", stop_at),
     os.date("%b %d %I:%M %p", first + EXPIRES_HOURS * 3600), "diagnostics.log")
 log("device %s | %s", q(Device.model), wifiState())
 
@@ -730,7 +721,7 @@ end)
 UIManager:nextTick(function()
     pcall(function()
         require("ui/widget/notification"):notify(string.format(
-            "ShelfSync diagnostics: logging until %s", os.date("%I:%M %p", stop_at)))
+            "ShelfSync diagnostics: logging until %s", os.date(os.date("%j", stop_at) == os.date("%j") and "%I:%M %p" or "%b %d %I:%M %p", stop_at)))
     end)
 end)
 
@@ -930,19 +921,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                o.log("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                o.log("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -973,12 +987,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -996,6 +1011,7 @@ end
 
 -- ShelfSync's own files and the tweaks patch
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "ShelfSync",
     targets = { "2-shelfsync-tweaks.lua", "shelfsync.koplugin/" },
     log = log,

@@ -1,6 +1,6 @@
 --[[
     Test Mode
-    Version: 1.0.4
+    Version: 1.0.5
 
     One switch for trying things out on the device without anything counting:
     open books, turn pages, finish them, look things up, and none of it syncs
@@ -53,14 +53,14 @@
     at start-up, so a gap never goes unnoticed. No timers.
 
     Settings: test_mode, test_mode_since, test_mode_books, test_mode_ticks,
-    test_mode_ask (G_reader_settings). Copies: <koreader>/test-mode/.
+    test_mode_ask, test_mode_start (G_reader_settings). Copies: <koreader>/test-mode/.
 
     Changelog: changelog/2-zz-test-mode.md
 
     https://github.com/BrownTigerz/-KOReader.patches
 ]]
 
-local VERSION = "1.0.4"
+local VERSION = "1.0.5"
 local ID = "test_mode"
 local TAG = "test mode:"
 local MAX_AGE = 24 * 3600
@@ -380,7 +380,7 @@ local FILE_KEYS = { "history", "lookups", "state", "os_settings" }
 local OS_SUBDIRS = { "history", "lookups", "stats" }
 -- KOReader settings that aren't yours to put back (or change on their own)
 local SKIP = { test_mode = true, test_mode_since = true, test_mode_books = true, test_mode_ticks = true,
-    test_mode_ask = true, lastfile = true, lastdir = true,
+    test_mode_ask = true, test_mode_start = true, lastfile = true, lastdir = true,
     orbitshelf_tweaks = true } -- OrbitShelf 2.2.17's copy of its settings (shown under OrbitShelf)
 
 local function readAll(path)
@@ -1692,6 +1692,20 @@ do
         auto_due = true
     elseif on then
         UIManager:nextTick(function() note(_("Test Mode is on: nothing syncs or counts")) end)
+    end
+end
+
+-- 1.0.5 (TK, m80): the Debugging Menu's one Test Mode switch: with this patch not
+-- loaded yet it moves it in, saves test_mode_start and restarts. Here, once KOReader is up,
+-- Test Mode turns itself on: the same copy and checks as turning it on by hand (a failed
+-- copy leaves it off and says why). The flag goes first, so it never starts twice.
+if G_reader_settings:isTrue("test_mode_start") then
+    G_reader_settings:delSetting("test_mode_start")
+    if not on then
+        UIManager:scheduleIn(1, function()
+            local okS, err = pcall(setOn, true)
+            if not okS then logger.warn(TAG, "couldn't start after the restart:", err) end
+        end)
     end
 end
 

@@ -1,37 +1,7 @@
 --[[
 2-zz-shortcutstoolbar-quick-shelf-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 1.4.0
-
-Changelog:
-  1.4.0 - Logging time and stop-after can be set in Add-ons › Debugging (for
-          all diagnostics or this one), and End Logging Now stops this log
-          until the next start (debug timing contract v1). Defaults unchanged.
-  1.3.0 - Critter menu remarks: each time the tab-bar critter (On Library
-          Toolbar) picks a menu remark, one line: the
-          submenus it saw (deepest first), the tab, which lines it chose
-          (key), the critter and phrase-bank version, and what it said.
-          "saw no submenu" with a submenu open means it couldn't read the
-          name. Opens the 15-minute window if it isn't open yet, so it
-          works in the file browser. Needs Quick Shelf 1.5.0+.
-  1.2.0 - Shared perf core (the same block as the other diagnostics):
-          Quick Shelf timers that hold the screen 80 ms+, flashes it asks
-          for, timers left waiting at sleep, and a once-a-minute perf line,
-          inside the 15-minute window. The 24 hours now start per version
-          (the state file keeps the version), so an update isn't already
-          expired when it arrives.
-  1.1.1 - One line per entry: messages and popups with line breaks are
-          joined with " / " (they used to split into untagged lines), and
-          the invisible text-direction marks around file paths are
-          removed.
-  1.1.0 - Renamed with the patch (Quick Shelf, was Recent Books): new file
-          name, [shortcutstoolbar-quick-shelf] tag and state file. Delete
-          2-zz-shortcutstoolbar-recent-books-diagnostics.lua.
-  1.0.2 - Cover time no longer counted twice when SimpleUI's cover lookup
-          itself reads CoverBrowser's cache (it showed more cover time
-          than the whole strip took).
-  1.0.1 - Logs the refresh type each page change asks for (flashui =
-          ghost-free). Swipes that change nothing are no longer expected.
-  1.0.0 - First version.
+Version 1.4.3
+Changelog: changelog/2-zz-shortcutstoolbar-quick-shelf-diagnostics.md
 
 Watches 2-shortcutstoolbar-quick-shelf.lua from the outside and writes
 tagged lines ([shortcutstoolbar-quick-shelf]) to the shared diagnostics log
@@ -86,6 +56,7 @@ The "zz" makes it load after the Quick Shelf patch.
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "shortcutstoolbar-quick-shelf"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -109,7 +80,34 @@ local logger = require("logger")
 local userpatch = require("userpatch")
 local ok_time, ktime = pcall(require, "ui/time")
 
-local DIAG_VERSION = "1.4.0"
+local DIAG_VERSION = "1.4.3"
+
+-- SimpleUI 3.2 renamed its module files (modules/module_x -> modules/sui_module_x,
+-- modules/critter/x -> modules/critter/sui_x, module_stats_provider ->
+-- infra/stats/sui_stats_provider). Every lookup tries the new name, then the old,
+-- so this works with SimpleUI 3.1 and 3.2.
+local function suiNew(name)
+    if type(name) ~= "string" then return nil end
+    if name == "modules/module_stats_provider" then return "infra/stats/sui_stats_provider" end
+    local dir, base = name:match("^(modules/[%w_]+)/([%w_]+)$")
+    if dir and not base:find("^sui_") then return dir .. "/sui_" .. base end
+    base = name:match("^modules/([%w_]+)$")
+    if base and not base:find("^sui_") then return "modules/sui_" .. base end
+    return nil
+end
+local function suiLoaded(name)
+    local n = suiNew(name)
+    return (n and package.loaded[n]) or package.loaded[name]
+end
+local function suiRequire(name)   -- like pcall(require, name)
+    local n = suiNew(name)
+    if n then
+        if package.loaded[n] ~= nil then return true, package.loaded[n] end
+        local ok, mod = pcall(require, n)
+        if ok then return ok, mod end
+    end
+    return pcall(require, name)
+end
 local DIAG_TAG = "shortcutstoolbar-quick-shelf"   -- = the filename stem (Debugging Menu)
 local DATA = DataStorage:getDataDir()
 local STATE = DATA .. "/" .. DIAG_TAG .. "-diagnostics.state"
@@ -192,8 +190,8 @@ if not started then
     started = os.time()
     local f = io.open(STATE, "w")
     if f then f:write(DIAG_VERSION .. " started " .. started .. "\n") f:close() end
-    shared_log("==================== quick shelf diagnostics %s first run ====================  [# started %d]",
-        DIAG_VERSION, started)
+    shared_log("==================== quick shelf diagnostics %s first run ====================  (started %s)",
+        DIAG_VERSION, os.date("%b %d %I:%M %p", started))
 end
 if os.difftime(os.time(), started) > EXPIRE_S then
     shared_log("expired (first ran more than 24h ago): doing nothing. Delete this patch.")
@@ -341,7 +339,7 @@ local function openWindow()
         or G_reader_settings:readSetting("shortcutstoolbar_recent_books")
     log("quick shelf shows: %s | SimpleUI covers: %s | CoverBrowser cache: %s | Lua memory: %d KB",
         (type(s) == "table" and s.source == "tbr") and "To Be Read" or "Books In Progress",
-        package.loaded["modules/module_books_shared"] and "yes" or "no",
+        suiLoaded("modules/module_books_shared") and "yes" or "no",
         package.loaded["bookinfomanager"] and "yes" or "no",
         math.floor(mem()))
 end
@@ -381,7 +379,7 @@ local function hookStripPieces()
             return info
         end)
     end
-    local ok_tbr, TBR = pcall(require, "modules/module_tbr")
+    local ok_tbr, TBR = suiRequire("modules/module_tbr")
     if ok_tbr then
         wrapField(TBR, "getTBRList", function(orig, ...)
             local took, list = timedCall(orig, ...)
@@ -389,7 +387,7 @@ local function hookStripPieces()
             return list
         end)
     end
-    local SH = package.loaded["modules/module_books_shared"]
+    local SH = suiLoaded("modules/module_books_shared")
     wrapField(SH, "getBookCover", function(orig, fp, ...)
         cur.in_cover = true
         local took, wd = timedCall(orig, fp, ...)
@@ -871,19 +869,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -914,12 +935,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -950,6 +972,7 @@ end
 -- timers it leaves waiting at sleep, plus a once-a-minute perf line, all
 -- inside the 15-minute window.
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "Quick Shelf",
     targets = { "2-shortcutstoolbar-quick-shelf.lua" },
     on = function() return active() end,

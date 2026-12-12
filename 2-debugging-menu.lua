@@ -1,6 +1,6 @@
 --[[
 2-debugging-menu.lua
-Version 1.6.0
+Version 1.6.1
 
 Adds Add-ons > Debugging (library only) to switch your diagnostic patches on
 and off, and to tidy up their logs. Your diagnostic patches are never edited.
@@ -42,7 +42,7 @@ local UIManager = require("ui/uimanager")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 
-local VERSION = "1.6.0"
+local VERSION = "1.6.1"
 local DATA = DataStorage:getDataDir()
 local PATCHES = DATA .. "/patches"
 local OFF_DIR = PATCHES .. "/debug"
@@ -86,6 +86,7 @@ local DT_DEFAULTS = {
     ["bookorbit"]                    = { window = 30, expire = 3 },
     ["debugging"]                    = { window = 15, expire = 1 },
     ["network-tweaks"]               = { window = 5, expire = 1 },
+    ["orbitshelf"]                   = { window = 60, expire = 3 }, -- 1.6.1: OrbitShelf's own Diagnostics (a plugin setting, not a file here)
     ["readinginsights-tweaks"]       = { window = 10, expire = 2, per = "per session" },
     ["readinglog-tweaks"]            = { window = 15, expire = 1 },
     ["readmastery"]                  = { window = 5 * 1440, expire = 10 },
@@ -97,7 +98,7 @@ local DT_DEFAULTS = {
     ["track-reading-location"]       = { expire = 5, per = "per session" },
     ["tweaks-menu"]                  = { window = 10, expire = 3 },
 }
-local WINDOW_CHOICES = { 5, 15, 30, 60, 120 }
+local WINDOW_CHOICES = { 5, 15, 30, 60, 120, 720, 1440 } -- 1.6.1: 12 h and 24 h, for a full-day test
 local EXPIRE_CHOICES = { 1, 3, 7 }
 
 local function dtRead()
@@ -126,6 +127,7 @@ local function fmtMinutes(m)
         local d = m / 1440
         return string.format("%g day%s", d, d == 1 and "" or "s")
     end
+    if m >= 60 and m % 60 == 0 then return string.format("%d hour%s", m / 60, m == 60 and "" or "s") end
     return string.format("%d min", m)
 end
 
@@ -272,7 +274,19 @@ local function locate(base)
 end
 
 -- { { base=, stem=, name=, on=, path=, logs={...}, prefixes={...} }, ... }
+-- 1.6.1 final (speed): one window redraw asks for the list a dozen times (every group's
+-- Turn Off All Debug and Restart Now, each row): the folders are read once and kept for
+-- the rest of that second, and dropped at once after any move or delete (scanDirty)
+local scan_memo, scan_at
+local function scanDirty() scan_memo = nil end
+local scanFresh
 local function scan()
+    local now = os.time()
+    if scan_memo and scan_at == now then return scan_memo end
+    scan_memo, scan_at = scanFresh(), now
+    return scan_memo
+end
+scanFresh = function()
     local list, seen = {}, {}
     local ok = pcall(function()
         for _i, dir in ipairs({ PATCHES, OFF_DIR }) do
@@ -410,6 +424,7 @@ local function setOn(d, on)
     if not on and lfs.attributes(OFF_DIR, "mode") ~= "directory" then lfs.mkdir(OFF_DIR) end
     -- the copy being moved is the current one; an older copy at the target goes
     if lfs.attributes(to, "mode") then os.remove(to) end
+    scanDirty()
     local ok, err = os.rename(d.path, to)
     if not ok then
         logger.warn("debugging menu: move failed", d.path, err)
@@ -487,6 +502,41 @@ end
 local function confirm(text, ok_text, fn)
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{ text = text, ok_text = ok_text, ok_callback = fn })
+end
+
+-- 1.6.1 (TK, m70b): every restart shows "Restarting..." until KOReader closes, so a
+-- second tap can't land: KOReader's own Restart Now / askForRestart, a plugin or
+-- patch calling restartKOReader, or a Restart event (toolbar button, this menu). Set
+-- once on UIManager (a field, not a global); any patch carrying the same lines reuses it.
+-- Who asked for each restart is traced by the Debugging diagnostic, not here.
+do
+    if not UIManager._restarting_note then
+        UIManager._restarting_note = true
+        local shown = false
+        local function note()
+            if shown then return end
+            shown = true
+            pcall(function()
+                local InfoMessage = require("ui/widget/infomessage")
+                UIManager:show(InfoMessage:new{ text = "Restarting…", dismissable = false })
+                UIManager:forceRePaint()
+            end)
+        end
+        local orig_restart = UIManager.restartKOReader
+        if type(orig_restart) == "function" then
+            UIManager.restartKOReader = function(self, ...)
+                note()
+                return orig_restart(self, ...)
+            end
+        end
+        local orig_broadcast = UIManager.broadcastEvent
+        if type(orig_broadcast) == "function" then
+            UIManager.broadcastEvent = function(self, ev, ...)
+                if type(ev) == "table" and ev.handler == "onRestart" then note() end
+                return orig_broadcast(self, ev, ...)
+            end
+        end
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -644,6 +694,7 @@ local function deleteAll()
         #files, #files == 1 and "" or "s"), "Delete", function()
         local n = 0
         for _i, p in ipairs(files) do
+            scanDirty()
             if os.remove(p) then n = n + 1 end
         end
         local emptied = false
@@ -674,6 +725,7 @@ local function refresh(tm)
 end
 
 local function deleteFiles(files)
+    scanDirty()
     local n = 0
     for _i, p in ipairs(files) do if os.remove(p) then n = n + 1 end end
     return n
@@ -689,6 +741,8 @@ local function patchCopies(base)
     return out
 end
 
+local debugSwitches -- defined below (Debug switches); Restart Timers asks it for OrbitShelf's stamp
+
 -- Restart Timers: every diagnostic's stamp / state files (not its logs), so each
 -- starts a fresh window and a fresh stop-after count at the next start
 local function timerFiles()
@@ -699,6 +753,8 @@ local function timerFiles()
             files[#files + 1] = p
         end
     end
+    -- 1.6.1: OrbitShelf's Diagnostics stamp (only while OrbitShelf runs)
+    for _i, sw in ipairs(debugSwitches()) do if sw.state then add(sw.state) end end
     for _i, d in ipairs(scan()) do
         for _j, n in ipairs(d.states or {}) do
             for _k, dir in ipairs({ DATA, SETTINGS_DIR }) do add(dir .. "/" .. n) end
@@ -717,6 +773,7 @@ local function restartTimers()
     confirm(string.format("Start every diagnostic's time window again?\n\n%d stamp file%s deleted; logs are kept.",
         #files, #files == 1 and "" or "s"), "Restart Timers", function()
         local n = 0
+        scanDirty()
         for _i, p in ipairs(files) do if os.remove(p) then n = n + 1 end end
         notify(string.format("Debugging: %d timer%s restarted", n, n == 1 and "" or "s"))
         changed(true)
@@ -731,61 +788,55 @@ end
 -- Debug switches inside patches and plugins
 -- ---------------------------------------------------------------------------
 -- Debug switch contract v1: a patch lists its own in package.loaded.debug_switches,
--- [id] = { label = "...", is_on = function, off = function }. One is known here
--- too: OrbitShelf's Diagnostics (plugin setting, live through its core module).
-local function settingSwitch(key, field, label)
-    return {
-        label = label,
-        is_on = function()
-            local t = G_reader_settings:readSetting(key)
-            return type(t) == "table" and t[field] == true
-        end,
-        off = function()
-            local t = G_reader_settings:readSetting(key)
-            if type(t) ~= "table" then return end
-            t[field] = false
-            G_reader_settings:saveSetting(key, t)
-        end,
-    }
-end
-
-local function debugSwitches()
+-- [id] = { label = "...", is_on = function, off = function, on = function (optional, 1.6.1:
+-- then it's a real switch here) }. Known here too: OrbitShelf's Diagnostics and Translation
+-- Diagnostics (plugin settings, live through its core module, only while it runs).
+debugSwitches = function()
     local list, seen = {}, {}
     local reg = package.loaded.debug_switches
     if type(reg) == "table" then
         for id, sw in pairs(reg) do
             if type(sw) == "table" and type(sw.is_on) == "function" and type(sw.off) == "function" then
-                list[#list + 1] = { id = id, label = tostring(sw.label or id), is_on = sw.is_on, off = sw.off }
+                list[#list + 1] = { id = id, label = tostring(sw.label or id), is_on = sw.is_on, off = sw.off,
+                    on = type(sw.on) == "function" and sw.on or nil } -- 1.6.1: on() is optional
                 seen[id] = true
             end
         end
     end
-    -- 1.5.1 (TK): OrbitShelf's Translation Diagnostics goes off with the rest
-    if not seen.orbitshelf_translation then
-        local O = package.loaded["orbitshelf_core"]
-        if type(O) == "table" and type(O.cfg) == "table" then
-            list[#list + 1] = { id = "orbitshelf_translation", label = "OrbitShelf Translation Diagnostics",
+    -- 1.5.1 (TK): OrbitShelf's Translation Diagnostics goes off with the rest.
+    -- 1.6.1 (TK, m79): OrbitShelf's two switches turn on here too (the same calls as its
+    -- own menu), and show only while OrbitShelf is running (like a removed diagnostic
+    -- patch, no OrbitShelf = no rows; its saved times stay)
+    local O = package.loaded["orbitshelf_core"]
+    if type(O) == "table" and type(O.cfg) == "table" then
+        if not seen.orbitshelf_translation then
+            list[#list + 1] = { id = "orbitshelf_translation", label = "OrbitShelf Translations",
                 is_on = function() return O.cfg.lang_diag == true end,
+                on = function()
+                    O.cfg.lang_diag, O.cfg.lang_diag_since = true, os.time()
+                    if type(O.saveConfig) == "function" then O.saveConfig() end
+                    if type(O.i18n) == "table" and type(O.i18n.setDiag) == "function" then pcall(O.i18n.setDiag, true) end
+                end,
                 off = function()
                     O.cfg.lang_diag, O.cfg.lang_diag_since = false, false
                     if type(O.saveConfig) == "function" then O.saveConfig() end
                     if type(O.i18n) == "table" and type(O.i18n.setDiag) == "function" then pcall(O.i18n.setDiag, false) end
                 end }
         end
-    end
-    if not seen.orbitshelf_diagnostics then
-        local O = package.loaded["orbitshelf_core"]
-        if type(O) == "table" and type(O.cfg) == "table" then
-            list[#list + 1] = { id = "orbitshelf_diagnostics", label = "OrbitShelf Diagnostics",
+        if not seen.orbitshelf_diagnostics then
+            list[#list + 1] = { id = "orbitshelf_diagnostics", label = "OrbitShelf", stem = "orbitshelf",
                 is_on = function() return O.cfg.diagnostics == true end,
+                on = function()
+                    O.cfg.diagnostics = true
+                    if type(O.saveConfig) == "function" then O.saveConfig() end
+                    -- a fresh window and a fresh Stop After, as OrbitShelf's own switch does
+                    if type(O.startDiag) == "function" then pcall(O.startDiag, true) end
+                end,
                 off = function()
                     O.cfg.diagnostics = false
                     if type(O.saveConfig) == "function" then O.saveConfig() end
-                end }
-        else
-            local sw = settingSwitch("orbitshelf_tweaks", "diagnostics", "OrbitShelf Diagnostics")
-            sw.id = "orbitshelf_diagnostics"
-            list[#list + 1] = sw
+                end,
+                state = type(O.dataSubDir) == "function" and (O.dataSubDir("logs") .. "/diagnostics.state") or nil }
         end
     end
     table.sort(list, function(a, b) return a.label < b.label end)
@@ -1162,6 +1213,20 @@ local function buildGroups(in_window)
         if t and loaded[TEST_BASE] ~= nil and loaded[TEST_BASE] ~= t.on then n = n + 1 end
         return n
     end
+    -- what's waiting, for the Restart Now question: "BookOrbit on, SimpleUI off"
+    local function waitingText()
+        local bits = {}
+        for _i, d in ipairs(scan()) do
+            if loaded[d.base] ~= nil and loaded[d.base] ~= d.on then
+                bits[#bits + 1] = d.name .. (d.on and " on" or " off")
+            end
+        end
+        local t = testPatch()
+        if t and loaded[TEST_BASE] ~= nil and loaded[TEST_BASE] ~= t.on then
+            bits[#bits + 1] = "Test Mode patch" .. (t.on and " on" or " off")
+        end
+        return bits
+    end
     local function restartRow()
         return {
             text_func = function()
@@ -1173,10 +1238,22 @@ local function buildGroups(in_window)
             help_text = "Restarts KOReader now, so every diagnostic you switched (and any time you changed) takes effect at once.",
             enabled_func = function() return asked_restart or waiting() > 0 end,
             keep_menu_open = true,
+            -- 1.6.1 (TK, m70a): asks first, naming what changes; the window closes on the
+            -- tap so the tap shows straight away
             callback = function()
                 if in_window then closeWindow() end
+                local bits = waitingText()
+                local text = "Restart KOReader now?"
+                if #bits > 0 then
+                    text = text .. "\n\n" .. string.format("%d change%s waiting: %s.", #bits,
+                        #bits == 1 and " is" or "s are", table.concat(bits, ", "))
+                end
                 UIManager:nextTick(function()
-                    UIManager:broadcastEvent(require("ui/event"):new("Restart"))
+                    local ConfirmBox = require("ui/widget/confirmbox")
+                    UIManager:show(ConfirmBox:new{ text = text, ok_text = "Restart", cancel_text = "Not Now",
+                        ok_callback = function()
+                            UIManager:broadcastEvent(require("ui/event"):new("Restart"))
+                        end })
                 end)
             end,
         }
@@ -1256,6 +1333,77 @@ local function buildGroups(in_window)
     end
     local switches = debugSwitches()
     for _i, sw in ipairs(switches) do
+        local function isOn() local ok, on = pcall(sw.is_on) return ok and on and true or false end
+        local function flip(tm)
+            local turn_on = not isOn()
+            local okF, err = pcall(turn_on and sw.on or sw.off)
+            if okF then
+                notify("Debugging: " .. sw.label .. (turn_on and " on" or " off"))
+            else
+                logger.warn("debugging menu: couldn't switch", sw.label, err)
+            end
+            refresh(tm)
+        end
+        if sw.on and sw.stem then
+            -- 1.6.1 (TK, m79a): a switch with its own times, like the diagnostics above
+            local stem = sw.stem
+            diag[#diag + 1] = {
+                text_func = function()
+                    local def = DT_DEFAULTS[stem] or {}
+                    local w = dtEffective(stem, "window_min")
+                    local e = dtEffective(stem, "expire_days")
+                    local times = (w and fmtMinutes(w) or def.per or "own window") .. ", " .. fmtDays(e)
+                    if dtEnded(stem) then times = times .. ", ended" end
+                    return sw.label .. " · " .. titlecase(times)
+                end,
+                help_text = "On or off at once (no restart). Tap its name for its own times.",
+                checked_func = isOn,
+                keep_menu_open = true,
+                checkmark_callback = flip,
+                sub_item_table_func = function()
+                    -- m79b: its switch, Logging Time, Stop After, End Its Logging Now, its timer
+                    return {
+                        { text_func = function() return sw.label .. " Diagnostics · " .. (isOn() and "on" or "off") end,
+                          help_text = "On or off at once (no restart).",
+                          checked_func = isOn, keep_menu_open = true, callback = flip },
+                        { text_func = function() return "Logging Time · " .. timingLabel(stem, "window_min") end,
+                          help_text = "How long it logs after each KOReader start, or after turning it on. Follow All uses Logging › Logging Time. Without the Debugging Menu it's its own (1 hour).",
+                          sub_item_table_func = function() return timingPage(stem, "window_min") end },
+                        { text_func = function() return "Stop After · " .. timingLabel(stem, "expire_days") end,
+                          help_text = "How many days after it was turned on it turns itself off (until Restart Its Timer, Restart Timers or turning it on again). Follow All uses Logging › Stop After.",
+                          sub_item_table_func = function() return timingPage(stem, "expire_days") end },
+                        { text_func = function() return "End Its Logging Now" .. (dtEnded(stem) and " · Ended" or "") end,
+                          help_text = "It stops writing now, until the next start.",
+                          enabled_func = function() return isOn() and not dtEnded(stem) end,
+                          keep_menu_open = true,
+                          callback = function(tm)
+                              dtEnd(stem)
+                              notify("Debugging: " .. sw.label .. " stopped logging (until the next start)")
+                              refresh(tm)
+                          end },
+                        { text = "Writes To · crash.log (tagged orbitshelf diag)", enabled = false },
+                        { text = "Restart Its Timer",
+                          help_text = "A fresh Stop After from now (and, while it's on, a fresh Logging Time). Its lines in crash.log stay.",
+                          keep_menu_open = true,
+                          callback = function(tm)
+                              if sw.state then os.remove(sw.state) end
+                              if isOn() then pcall(sw.on) end
+                              notify("Debugging: " .. sw.label .. " timer restarted")
+                              refresh(tm)
+                          end },
+                    }
+                end,
+            }
+        elseif sw.on then
+            -- 1.6.1 (m79a): a plain switch (on and off here)
+            diag[#diag + 1] = {
+                text = sw.label,
+                help_text = "On or off at once (no restart).",
+                checked_func = isOn,
+                keep_menu_open = true,
+                callback = flip,
+            }
+        else
         diag[#diag + 1] = {
             text_func = function()
                 local ok, on = pcall(sw.is_on)
@@ -1274,6 +1422,7 @@ local function buildGroups(in_window)
                 refresh(tm)
             end,
         }
+        end
     end
 
     -- Logging
@@ -1356,30 +1505,69 @@ local function buildGroups(in_window)
         { text = "Logs", help_text = "The logs' sizes, and tidying them up.", sub_item_table = logs },
     }
 
-    -- Test Mode, when its patch is there: the patch's switch and, while it runs, Test
-    -- Mode's own rows (its menu, unchanged)
+    -- Test Mode, when its patch is there. 1.6.1 (TK, m80): one switch (was the patch's
+    -- switch, a restart, then Test Mode's own switch and its Turn On page). Patch loaded:
+    -- Test Mode on / off at once. Not loaded: one question, the patch moves in, a start
+    -- flag (Test Mode 1.0.5+ reads it) and one restart; Test Mode comes up on by itself.
+    -- Off: Test Mode's Put Back picker, then the patch back to patches/debug/ and the
+    -- restart question (as before). Under it, Test Mode's own rows while it runs.
     if testPatch() then
         local tmode = head()
+        local function api() return package.loaded.test_mode_api end
+        local function running() return loaded[TEST_BASE] == true and type(api()) == "table" end
         tmode[#tmode + 1] = {
             text_func = function()
-                local t = testPatch()
-                if not t then return "Test Mode Patch · deleted" end
-                local pending = loaded[TEST_BASE] ~= nil and loaded[TEST_BASE] ~= t.on
-                return "Test Mode Patch" .. (pending and " · after a restart" or "")
+                if not testPatch() then return "Test Mode · deleted" end
+                if G_reader_settings:isTrue("test_mode_start") then return "Test Mode · starts after the restart" end
+                if testModeActive() then
+                    local since = tonumber(G_reader_settings:readSetting("test_mode_since"))
+                    return "Test Mode · on" .. (since and (" since " .. os.date("%I:%M %p", since):gsub("^0", "")) or "")
+                end
+                return "Test Mode · off"
             end,
-            help_text = "Switches the Test Mode patch on or off (after a restart), like a diagnostic. Switching it off while Test Mode is on asks about putting things back first.",
-            checked_func = function() local t = testPatch() return t and t.on end,
+            help_text = "Nothing you do while it's on syncs or counts (BookOrbit, ShelfSync, Progress sync, Statistics, ReadMastery, the critter). Turning it off offers Put Back. If its patch isn't loaded, turning it on restarts KOReader once and Test Mode comes up on.",
+            checked_func = function() return testModeActive() or G_reader_settings:isTrue("test_mode_start") end,
             enabled_func = function() return testPatch() ~= nil end,
             keep_menu_open = true,
             callback = function(tm)
                 local t = testPatch()
                 if not t then return end
-                local function go(tm2)
-                    setTestPatch(not t.on, function(moved)
-                        if moved then refresh(tm2) changed() end
-                    end)
+                if G_reader_settings:isTrue("test_mode_start") then
+                    -- asked, but no restart yet: tapping again cancels it (the patch stays in)
+                    G_reader_settings:delSetting("test_mode_start")
+                    refresh(tm)
+                    return
                 end
-                if t.on then outside(go)(tm) else go(tm) end
+                if testModeActive() then
+                    -- off: Put Back first, then the patch goes back to debug/ and the restart question
+                    outside(function(tm2)
+                        setTestPatch(false, function(moved)
+                            if moved then refresh(tm2) changed() end
+                        end)
+                    end)(tm)
+                    return
+                end
+                if running() and type(api().turnOn) == "function" then
+                    outside(function()
+                        local okT, err = pcall(api().turnOn)
+                        if not okT then logger.warn("debugging menu: couldn't turn Test Mode on", err) end
+                    end)(tm)
+                    return
+                end
+                local ConfirmBox = require("ui/widget/confirmbox")
+                UIManager:show(ConfirmBox:new{
+                    text = "Turn on Test Mode?\n\nNothing you do while it's on syncs or counts (BookOrbit, ShelfSync, Progress sync, Statistics, ReadMastery, the critter). When you turn it off, Put Back returns how things were.\n\nTest Mode loads with a restart: KOReader restarts now, copies how things are, then Test Mode is on.",
+                    ok_text = "Restart And Turn On",
+                    ok_callback = function()
+                        if not t.on and not setOn(t, true) then
+                            notify("Debugging: couldn't move the Test Mode patch")
+                            return
+                        end
+                        G_reader_settings:saveSetting("test_mode_start", true)
+                        pcall(G_reader_settings.flush, G_reader_settings)
+                        UIManager:nextTick(function() UIManager:restartKOReader() end)
+                    end,
+                })
             end,
         }
         local tm_menu = package.loaded.test_mode_menu
@@ -1390,7 +1578,8 @@ local function buildGroups(in_window)
                 and (m.sub_item_table or (type(m.sub_item_table_func) == "function" and m.sub_item_table_func())) or nil
             if type(sub) == "table" then
                 for _i, it in ipairs(sub) do
-                    if type(it) == "table" then
+                    -- 1.6.1 (m80): its own on/off row is the switch above now
+                    if type(it) == "table" and not (_i == 1 and type(it.checked_func) == "function") then
                         local row = {}
                         for k, v in pairs(it) do row[k] = v end
                         -- its separators don't matter here
@@ -1403,7 +1592,7 @@ local function buildGroups(in_window)
                 end
             end
         end
-        out[#out + 1] = { text = "Test Mode", help_text = "The Test Mode patch: its switch, and Test Mode itself while it runs.", sub_item_table = tmode }
+        out[#out + 1] = { text = "Test Mode", help_text = "Test Mode: one switch (its patch loads with a restart when needed), and its own rows while it runs.", sub_item_table = tmode }
     end
 
     local function page(t, body)

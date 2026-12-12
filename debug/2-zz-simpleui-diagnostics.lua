@@ -1,6 +1,6 @@
 --[[
 2-zz-simpleui-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 2.16.0
+Version 2.16.1
 
 Shared log contract v1: writes tagged lines ("[simpleui]") to the ONE
 shared diagnostics file:  koreader/diagnostics.log
@@ -67,146 +67,13 @@ How to use (within 30 minutes of starting KOReader):
 
 The "zz" makes it load after every other patch, so it sees their changes.
 
-Changelog
-  2.16.0 Logging time and stop-after can be set in Add-ons › Debugging (for
-         all diagnostics or this one), and End Logging Now stops this log
-         until the next start (debug timing contract v1). Defaults unchanged.
-  2.15.0 Waits: a call that holds the screen 500 ms or more while it waits
-         (a network request, a background task the screen waits for, a
-         network check, BookOrbit's cover or file downloads, its on-device
-         lookup) gets a line with who called it and the window on top:
-         "wait: background task 60010 ms from patches/2-simpleui-sidepanel.
-         lua:1846 | on top: homescreen". To find what froze the side panel
-         for 60 s after a swipe (11-11). Only while logging.
-  2.14.1 FLASH "by": a patch's pass-through wrapper of UIManager show /
-         close / setDirty is skipped, so the line names who really asked
-         (the side panel's own open and close flashes were put down to
-         2-bookorbit-tweaks.lua, which only wraps show and close).
-  2.14.0 Drawing time, part by part, for SimpleUI home and the side
-         panel. A paint of 80 ms+ gets a line: "draw: SimpleUI home
-         painted in 310 ms (module coverdeck 1 = 120 ms, covers 9 = 90
-         ms, text 40 = 50 ms, module critter 1 = 30 ms, rest 20 ms)".
-         Each home module's build of 80 ms+ is logged ("draw: built home
-         module currently in 140 ms"), and the side panel's build from
-         the swipe or tap to the panel showing. Per-minute summary adds
-         paint and build totals.
-  2.13.0 Slow taps and swipes now say who: the window on top and the
-         patch or plugin it comes from, plus any BookOrbit server calls
-         made while it ran and who made them (needs BookOrbit
-         diagnostics 1.4.0+). Example: "slow: Gesture swipe handled in
-         1300 ms | on top: sui_tbr_panel (2-simpleui-sidepanel.lua) |
-         waited on 2 server calls, 1120 ms: BookOrbit GET
-         /catalog/books 560 ms from 2-simpleui-sidepanel.lua:830".
-  2.12.1 Ghosting check found KOReader's refresh table through the
-         patches that wrap the screen redraw (2.12.0 said "not found").
-  2.12.0 Ghosting check: every screen update compared with what was on
-         screen before it (a 48 x 64 sample grid, as you see it, night
-         mode included). A big change (a quarter of the screen or more,
-         a fifth of that area changed) shown with a quiet update logs
-         "GHOST RISK" with how much changed, how much went dark to light,
-         the window and home page, and the unflashed big
-         changes in a row; a flash logs "ghost cleared". Per-minute
-         summary of risks by window. Home page turns say so.
-  2.11.0 Module text colour trace (SimpleUI 3.0 Reading Stats text white):
-         the first 2 builds of Reading Stats, and 1 of Quote to compare,
-         log every piece of text it makes: the colour SimpleUI asked for,
-         the colour it ended up with (after SimpleUI Tweaks), whether the
-         Tweaks wrapper ran for it, and the SimpleUI file and line that
-         chose the colour. Once per start: Night Mode, SimpleUI's text and
-         surface colours, the module files loaded with "stat" in the name,
-         and SimpleUI's surface / contrast functions (renamed hooks show
-         up here). Expiry now keyed to this diagnostic's version (a new
-         version starts a new 3 days).
-  2.10.1 Other patches and Reading Log can ask whether it's logging right
-         now (package.loaded["simpleui_diagnostics"].on), so they skip
-         putting lines together once the 30-minute window has ended.
-  2.10.0 Shared perf core: the timer timing (KOReader's timer loop) is now
-         the one copy every diagnostic shares, so this and the other
-         diagnostics no longer replace each other's. Same lines as before.
-  2.9.1  Swipe tracer: page turns are timed to the redraw that shows them
-         (Reading Log's page-turn flash is asked during that redraw), and
-         empty redraws no longer end the trace. A tap ends the trace (tab
-         switches after a swipe aren't counted as its redraws).
-  2.9.0  Swipe tracer: home screen swipes and pans, page before/after,
-         Reading Log swipe card timing (lift -> rebuilt -> on screen) and
-         follow-up redraws (covers/data) within 3 s. Idle while reading.
-  2.8.3  Sleep timer list is taken after every plugin has handled sleep, so
-         it shows only timers that really stay pending (a plugin that
-         cancels its timer on sleep no longer shows up). This patch's own
-         timers are left out of the list.
-  2.8.2  Reading Log for SimpleUI 1.6.0: expects 34 modules (new cards) and
-         checks its 3 new kit files (host, menus, colourtext).
-  2.8.1  One line per entry: window names and messages with line breaks
-         (e.g. the "Screenshot saved to:" popup) are joined with " / ",
-         and the invisible text-direction marks KOReader puts around file
-         paths are removed.
-  2.8.0  Reading Log for SimpleUI: install and module checks, and the
-         plugin's own "readinglog:" lines (builds, taps, refreshes, refresh
-         loops, night mode rebuilds) logged through this diagnostic.
-         Warnings/errors tagged readinglog or almanac are caught too.
-  2.7.7  New Books check also runs on the SimpleUI 2.7.5 release (once at
-         start): its library scan's newest books and the newest files on
-         disk, with the reason any are left out.
-  2.7.6  New Books: logs SimpleUI's newly-added list whenever it changes,
-         the newest books its library scan sees, and once per start the
-         newest files on disk with the reason SimpleUI leaves any out
-         (file type, hidden folder, too deep, scan cap). Books dropped as
-         finished are logged too.
-  2.7.5  SimpleUI Tweaks' Currently Reading swipe logs through this
-         diagnostic ("swipe:" lines), only while it's logging.
-  2.7.4  Shared-log rotation cap raised from 256 KB to 2 MB (identical
-         value across all 12 diagnostics per TK).
-  2.7.3  Night Mode timing fix: the toggle is now detected before the
-         repaint runs, so the logged "first redraw after Night Mode
-         toggle" is genuinely the first repaint that rendered it. Before,
-         the toggle was detected after orig_repaint had already drawn it,
-         so the logged time was actually the second repaint.
-  2.7.2  Shared log contract v1: all lines now go to the shared
-         koreader/diagnostics.log, tagged "[simpleui]"; rotation at
-         2 MB (older part kept as diagnostics.log.old). The old
-         per-file simpleui-diagnostics.log is no longer written.
-  2.7.1  Guarded SimpleUI API reads (keepIconColorsInNight, getIcon) with
-         pcall: a throw there ran inside userpatch's unguarded patchfunc
-         call and could break SimpleUI's instantiation. Shortcuts Toolbar
-         section now logs when the toolbar is loaded but its menu check
-         isn't visible to diagnostics.
-  2.7.0  Diagnostic standard: 3-day expiry (simpleui-diagnostics.state),
-         standard start line.
-  2.6.0  White flashes: every flashing e-ink refresh (full / flashui /
-         flashpartial) with its area, what was on screen, the code that
-         asked for it, and whether KOReader's periodic full refresh turned a
-         normal update into a flash. Counted in the summary.
-  2.5.0  Slowdown finder: time spent per plugin (each plugin's event
-         handlers and start-up), per timer (by the file that set it), per
-         input event and per window paint vs. the e-ink screen update; how
-         long wake-up takes until the screen is ready; Lua memory. Anything
-         slow is logged as it happens, the rest summed up every minute.
-  2.4.1  Redraw counts are real now: only passes that actually painted or
-         refreshed the screen count. Before, every main-loop pass counted
-         while a covered window (e.g. the file browser under SimpleUI home)
-         was waiting to be repainted, so the numbers were inflated.
-  2.4.0  Who asks for redraws: the per-minute summary lists the code that
-         requested the most screen updates (file:line).
-  2.3.1  "Close Bookshelf" logs whether a book was actually held (2.3.0's
-         label said so every time). Millisecond trace for 4 s after
-         Bookshelf closes or a menu opens/closes: every window change and
-         redraw, with what's on top. Menus logged. Instant book close read
-         from Bookshelf itself.
-  2.3.0  30-minute window. Home screen hand-offs (SimpleUI, Bookshelf,
-         reader), book close timing, SimpleUI / Bookshelf warnings.
-  2.2.0  Series folder checks removed (SimpleUI Tweaks 2.5.0 dropped Series
-         folders).
-  2.1.1  Series checks now see the file browser open (it was looked up by
-         the wrong name, so nothing was logged).
-  2.1.0  Series folders checks for SimpleUI Tweaks 2.4.0.
-  2.0.0  5-minute logging window. Sleep timers, performance timings, Night
-         Mode toggles, tap response, SimpleUI version.
-  1.0.0  Tab icons and Shortcuts Toolbar checks.
+Changelog: changelog/2-zz-simpleui-diagnostics.md
 ]]
 
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "simpleui"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -307,6 +174,51 @@ end
 
 local function q(v) return v == nil and "(none)" or tostring(v) end
 
+-- 2.16.1: real memory next to Lua's. Lua's is only what the scripts hold;
+-- covers, images and fonts live outside it, in KOReader's own memory.
+local function readKB(path, key)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local v
+    for l in f:lines() do
+        v = l:match("^" .. key .. ":%s*(%d+)")
+        if v then break end
+    end
+    f:close()
+    return tonumber(v)
+end
+local function memKB()
+    return math.floor(collectgarbage("count")), readKB("/proc/self/status", "VmRSS"),
+        readKB("/proc/meminfo", "MemAvailable") or readKB("/proc/meminfo", "MemFree")
+end
+local function mb(kb) return kb and string.format("%.1f MB", kb / 1024) or "?" end
+local function memText()
+    local lua, rss, free = memKB()
+    return string.format("memory: Lua %s, KOReader %s, device free %s", mb(lua), mb(rss), mb(free))
+end
+-- One reading 3 s after a screen closes: what it really gave back. One at a
+-- time, dropped on sleep (memSleep), only while logging.
+local after_close
+local function memAfterClose(label)
+    local UIM = package.loaded["ui/uimanager"]
+    if not on() or type(UIM) ~= "table" or type(UIM.scheduleIn) ~= "function" then return end
+    if after_close then UIM:unschedule(after_close) end
+    local lua0, rss0 = memKB()
+    after_close = function()
+        after_close = nil
+        if not on() then return end
+        local lua1, rss1 = memKB()
+        log("  3 s after closing %s: %s (Lua %+.1f MB, KOReader %s)", label, memText(), (lua1 - lua0) / 1024,
+            (rss0 and rss1) and string.format("%+.1f MB", (rss1 - rss0) / 1024) or "?")
+    end
+    UIM:scheduleIn(3, after_close)
+end
+local function memSleep()
+    local UIM = package.loaded["ui/uimanager"]
+    if after_close and type(UIM) == "table" then UIM:unschedule(after_close) end
+    after_close = nil
+end
+
 local function fileInfo(path)
     if type(path) ~= "string" or path == "" then return "(no file)" end
     local mode = lfs.attributes(path, "mode")
@@ -336,7 +248,7 @@ local function where(fn)
 end
 
 -- Hard expiry: first run kept in the state file.
-local DIAG_VERSION = "2.16.0"
+local DIAG_VERSION = "2.16.1"
 do
     -- version on line 1, first run on line 2: another version (or an
     -- older state file with just a time) starts a new 3 days
@@ -828,6 +740,7 @@ if ok_ui and type(UIManager) == "table" then
             local h = type(event) == "table" and event.handler
             if h == "onSuspend" and on() then
                 slept_at = os.time()
+                memSleep()
                 pcall(summary)
                 -- let every plugin handle sleep first (cancel its timers),
                 -- then list what is really still waiting
@@ -841,7 +754,8 @@ if ok_ui and type(UIManager) == "table" then
                             count = count + 1
                         end
                     end
-                    log("---- going to sleep: %d timers still waiting (after plugins handled sleep) ----", count)
+                    log("---- going to sleep: %d timers still waiting (after plugins handled sleep) | %s ----",
+                        count, memText())
                     local keys = {}
                     for k in pairs(by) do keys[#keys + 1] = k end
                     table.sort(keys)
@@ -850,8 +764,8 @@ if ok_ui and type(UIManager) == "table" then
                 return
             end
             if h == "onResume" and on() then
-                pcall(log, "---- woke up after %s ----", slept_at
-                    and (os.time() - slept_at) .. " s asleep" or "an unknown time")
+                pcall(log, "---- woke up after %s | %s ----", slept_at
+                    and (os.time() - slept_at) .. " s asleep" or "an unknown time", memText())
             end
             return orig_bc(self, event, ...)
         end
@@ -955,11 +869,13 @@ if ok_ui and type(UIManager) == "table" then
     UIManager.show = function(self, w, ...)
         if on() and type(w) == "table" then
             if w.covers_fullscreen then
-                log("%sSHOW  %s", tr(), wname(w))
+                log("%sSHOW  %s | %s", tr(), wname(w), memText())
                 stateSoon()
             elseif isMenu(w) then
                 startTrace("menu opened")
-                log("%sSHOW  menu", tr())
+                log("%sSHOW  menu | %s", tr(), memText())
+            elseif not w.timeout and (w.modal or w.name) then
+                log("%sSHOW  window %s | %s", tr(), wname(w), memText())
             end
         end
         return orig_show2(self, w, ...)
@@ -970,12 +886,17 @@ if ok_ui and type(UIManager) == "table" then
         if on() and type(w) == "table" then
             if w.covers_fullscreen or w.name == "bookshelf" then
                 if w.name == "bookshelf" then startTrace("Bookshelf closing") end
-                log("%sCLOSE %s", tr(), wname(w))
+                log("%sCLOSE %s | %s", tr(), wname(w), memText())
+                memAfterClose(wname(w))
                 stateSoon()
             elseif isMenu(w) then
                 startTrace("menu closing")
-                log("%sCLOSE menu", tr())
+                log("%sCLOSE menu | %s", tr(), memText())
+                memAfterClose("menu")
                 stateSoon()
+            elseif not w.timeout and (w.modal or w.name) then
+                log("%sCLOSE window %s | %s", tr(), wname(w), memText())
+                memAfterClose(wname(w))
             end
         end
         return orig_close2(self, w, ...)
@@ -1299,19 +1220,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                o.log("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                o.log("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -1342,12 +1286,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -1395,7 +1340,7 @@ if ok_ui and type(UIManager) == "table" then
             bits[#bits + 1] = string.format("%s %d ms (%dx, max %d)", k, e[2], e[1], e[3])
         end
         if #bits > 0 then log("  where the time went: %s", table.concat(bits, "; ")) end
-        log("  Lua memory: %.1f MB", collectgarbage("count") / 1024)
+        log("  %s", memText())
     end
 
     -- Plugins: every on<Event> handler of every plugin, timed per plugin.
@@ -1427,15 +1372,15 @@ if ok_ui and type(UIManager) == "table" then
         local burst = nil
         PluginLoader.createPluginInstance = function(self, plugin, attr)
             if not on() then return orig_create(self, plugin, attr) end
-            local t0 = now_ms()
+            local t0, m0 = now_ms(), collectgarbage("count")
             local res = pk(orig_create(self, plugin, attr))
-            local dt = now_ms() - t0
+            local dt, dm = now_ms() - t0, collectgarbage("count") - m0
             local name = tostring(type(plugin) == "table" and plugin.name or "?")
             if res[1] and type(res[2]) == "table" then pcall(wrapPlugin, plugin, res[2]) end
             -- one line per batch (all plugins start together when the file
             -- browser or a book opens)
             if not burst then
-                burst = { n = 0, total = 0, list = {} }
+                burst = { n = 0, total = 0, list = {}, rss0 = select(2, memKB()), lua = 0 }
                 UIManager:nextTick(function()
                     local b = burst
                     burst = nil
@@ -1449,10 +1394,22 @@ if ok_ui and type(UIManager) == "table" then
                     log("plugins started for the %s: %d in %d ms%s",
                         (type(R) == "table" and R.instance) and "book" or "file browser", b.n, b.total,
                         #top > 0 and (" (slowest: " .. table.concat(top, ", ") .. ")") or "")
+                    -- 2.16.1: what each plugin added to memory while it started
+                    table.sort(b.list, function(x, y) return x[3] > y[3] end)
+                    local big = {}
+                    for i = 1, math.min(6, #b.list) do
+                        if b.list[i][3] >= 100 then
+                            big[#big + 1] = string.format("%s +%.1f MB", b.list[i][1], b.list[i][3] / 1024)
+                        end
+                    end
+                    local rss1 = select(2, memKB())
+                    log("  memory while they started: Lua +%.1f MB, KOReader %s%s", b.lua / 1024,
+                        (b.rss0 and rss1) and string.format("%+.1f MB", (rss1 - b.rss0) / 1024) or "?",
+                        #big > 0 and (" (most: " .. table.concat(big, ", ") .. ")") or "")
                 end)
             end
-            burst.n, burst.total = burst.n + 1, burst.total + dt
-            burst.list[#burst.list + 1] = { name, dt }
+            burst.n, burst.total, burst.lua = burst.n + 1, burst.total + dt, burst.lua + dm
+            burst.list[#burst.list + 1] = { name, dt, dm }
             note(name .. ":start", dt)
             return unpack(res, 1, res.n)
         end
@@ -2321,7 +2278,8 @@ do
     end
 
     local function registryCheck()
-        local Reg = package.loaded["modules/moduleregistry"]
+        -- SimpleUI 3.2 loads it as modules/sui_moduleregistry
+        local Reg = package.loaded["modules/moduleregistry"] or package.loaded["modules/sui_moduleregistry"]
         if type(Reg) ~= "table" then
             log("readinglog: SimpleUI module registry not loaded yet")
             return
@@ -2368,7 +2326,8 @@ do
         if lfs.attributes(bs, "mode") == "file" then
             log("readinglog: Bookshelf copy of Reading Log also installed (fine: separate settings, they don't share)")
         end
-        if not package.loaded["simpleui"] and not package.loaded["modules/moduleregistry"] then
+        if not package.loaded["simpleui"] and not package.loaded["modules/moduleregistry"]
+                and not package.loaded["modules/sui_moduleregistry"] then
             log("readinglog: SimpleUI not loaded when this plugin started (it registers on the next tick)")
         end
     end)
@@ -2455,13 +2414,15 @@ do
             local t0 = now_ms()
             log("SWIPE %s %s from %s,%s, %d px | page %s",
                 tostring(kind), tostring(ges.direction), tostring(pos.x), tostring(pos.y), dist, q(before))
-            TR = { t0 = t0, dir = ges.direction, redraws = 0, asked = nil, painted = false }
+            local tr = { t0 = t0, dir = ges.direction, redraws = 0, asked = nil, painted = false }
+            TR = tr
             local res = { orig_send10(self, event, ...) }
             local handled_ms = now_ms() - t0
             local _h, w2 = onHome()
             local after = pageOf(w2)
             if before and after and before ~= after then
-                TR.page_note = "SimpleUI turned page " .. before .. " -> " .. after
+                -- the swipe's own trace (SimpleUI 3.2 can finish and clear TR while handling it)
+                tr.page_note = "SimpleUI turned page " .. before .. " -> " .. after
                 log("  -> SimpleUI page turn %s -> %s (%d ms)", q(before), q(after), handled_ms)
             elseif handled_ms > 80 then
                 log("  -> handled in %d ms", handled_ms)
@@ -2505,4 +2466,10 @@ do
             end
         end
     end
+end
+
+-- 2.16.1: own cost, the Lua memory this file added while it loaded
+if on() then
+    log("own cost: simpleui diagnostics added %.1f MB of Lua memory while it loaded | %s",
+        (collectgarbage("count") - DIAG_LOAD_KB) / 1024, memText())
 end

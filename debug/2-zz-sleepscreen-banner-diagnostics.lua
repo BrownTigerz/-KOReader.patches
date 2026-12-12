@@ -1,51 +1,7 @@
 --[[
 2-zz-sleepscreen-banner-diagnostics.lua - TEMPORARY troubleshooting patch
-Version 1.2.0
-
-CHANGELOG
-1.2.0 - Logging time and stop-after can be set in Add-ons › Debugging (for all
-        diagnostics or this one), and End Logging Now stops this log until the
-        next start (debug timing contract v1). Defaults unchanged.
-1.1.0 - The 0.25 s heartbeat is gone: it was a timer of its own running
-        for a minute after every sleep and wake. The shared perf core
-        (the same block as the other diagnostics) does the job without
-        one: in the minute after a sleep or wake it logs any timer that
-        holds the screen 250 ms+ and any tap or event that takes 1 s+,
-        plus the banner patch's own timers 80 ms+, flashes it asks for,
-        timers left waiting at sleep, and a perf line once a minute when
-        it did anything. The 60 minutes now start per version (the marker
-        keeps the version), so an update isn't already expired.
-1.0.8 - One line per entry: messages and popups with line breaks are
-        joined with " / " (they used to split into untagged lines), and
-        the invisible text-direction marks around file paths are removed.
-1.0.7 - shared-log rotation cap raised from 256 KB to 2 MB (identical
-         value across all diagnostics per contract)
-1.0.6 - count eligible highlights from the open book's live annotations
-         (like the banner patch) instead of only the sidecar on disk;
-         ALLOWED_HL_STYLES / FALLBACK_QUOTES_PATH now read live from the
-         banner patch's exposed settings instead of hardcoded copies
-1.0.5 - NOT FOUND message-container log line now says the sleep-screen
-         message is disabled when that's the case, instead of warning about
-         a layout change on every sleep
-1.0.4 - shared log contract v1: tagged lines now go to
-         koreader/diagnostics.log (tag: sleepscreen-banner, rotation at
-         2 MB keeps diagnostics.log.old); the individual
-         sleepscreen-banner-diagnostics.log file is retired
-1.0.3 - status notification now goes through the shared notification
-         contract v1 (Network Tweaks style > ReadMastery style > default)
-1.0.2 - log timestamps now include the date (per diagnostics standard);
-         start line matches the standard format;
-         highlight-eligibility check is pcall-wrapped so a failure can't
-         break the sleep screen; an unwritable first-load marker now fails
-         closed (expired) instead of installing hooks forever; TTL
-         comparison is >= instead of >
-1.0.1 - heartbeat now pauses on Suspend and restarts on Resume, so the
-         time the device spends asleep no longer gets logged as a false
-         "SCREEN FROZEN"; Suspend/Resume are logged so you can line them
-         up with everything else; the tap-watch window re-opens on Resume
-         (before, a sleep longer than 60s closed it, so the wake tap was
-         never logged)
-1.0.0 - baseline
+Version 1.2.1
+Changelog: changelog/2-zz-sleepscreen-banner-diagnostics.md
 
 Watches 2-kobo-style-sleepscreen-banner.lua from OUTSIDE (it never requires
 or edits that file) and writes tagged lines to:
@@ -95,6 +51,7 @@ What it checks, roughly mapped to an audit's usual sections:
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "sleepscreen-banner"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -116,7 +73,7 @@ local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 local ok_time, ktime = pcall(require, "ui/time")
 
-local DIAG_VERSION = "1.2.0"
+local DIAG_VERSION = "1.2.1"
 
 -- Shared log contract v1: all diagnostics append timestamped, tagged lines
 -- to ONE file (koreader/diagnostics.log) so a full test run reads as a
@@ -694,19 +651,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                ;(o.summary or o.log)("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -737,12 +717,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -762,6 +743,7 @@ end
 -- the screen in the minute after a sleep or wake: what the heartbeat used
 -- to catch, with no timer of our own.
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "Sleep Screen Banner",
     targets = { "2-kobo-style-sleepscreen-banner.lua" },
     on = function() return first_load ~= nil and os.time() - first_load < TTL_MINUTES * 60 end,

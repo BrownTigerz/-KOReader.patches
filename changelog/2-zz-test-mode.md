@@ -1,5 +1,9 @@
 # Test Mode changelog
 
+## 1.0.5 (2026-12-12)
+
+- One switch (TK, m80): with the Debugging Menu 1.6.1, turning Test Mode on when its patch isn't loaded asks once, moves the patch in and restarts, and Test Mode turns itself on as KOReader comes back: the same copy and checks as turning it on by hand (a failed copy leaves it off and says why). Turning it off is unchanged: the Put Back picker, then the patch goes back to patches/debug/.
+
 ## 1.0.4 (2026-12-05)
 
 - Safety (TK's Kobo test lost data with 1.0.3). On a Kobo KOReader's folder is the relative path ".", and 1.0.3 built the copy folder from "/" (the read-only system), so nothing was copied, every file was taken for new, and Put Back removed History, OrbitShelf's book data and state, and two books' settings.

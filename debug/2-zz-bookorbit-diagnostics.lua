@@ -1,88 +1,13 @@
 --[[
 2-zz-bookorbit-diagnostics.lua - TEMPORARY troubleshooting patch for BookOrbit
-Version 1.6.0
+Version 1.6.2
 
 For the hang where opening BookOrbit does nothing and KOReader has to be
 restarted, and for the freeze after sleep. It changes nothing about how
 BookOrbit runs: it only writes lines to the shared log, so the last line
 before a freeze shows exactly where it stopped.
 
-Changelog
-  1.6.0 Logging time and stop-after can be set in Add-ons › Debugging (for all
-        diagnostics or this one), and End Logging Now stops this log until the
-        next start (debug timing contract v1). Defaults unchanged.
-  1.5.4 The Continue Reading card check (1.5.2/1.5.3) is gone: the night
-        colour is confirmed fixed (BookOrbit Tweaks 2.15.17). New: Action
-        Colours trace, moved here from BookOrbit Tweaks' Pill Colour Trace
-        setting (2.15.18): while this diagnostic is logging, every pill and
-        circle colour match and near-miss goes to diagnostics.log.
-  1.5.3 Fix: 1.5.2 crashed KOReader when the Continue Reading card drew in
-        night mode (it compared a colour with nil, which KOReader's colour
-        objects don't allow). The card check now also covers day mode (first
-        3 draws in each), and says which mode the card was built in, so a
-        card left over from before a day/night switch shows.
-  1.5.2 Continue Reading card at night: the first 3 night-mode draws of the
-        dashboard's Continue Reading card log who built it (BookOrbit, or
-        BookOrbit Tweaks' Keep Continue Reading Colour At Night), the colour
-        just after it was drawn at the card's bottom middle, whether that was
-        the screen itself, and the same screen spot 1.5 s later, so a later
-        paint over it shows.
-  1.5.1 Build totals count a dashboard page built inside a catalog page
-        once (they were added twice); its line says "(inside the one
-        below)".
-  1.5.0 Drawing time. Every BookOrbit catalog paint of 80 ms or more gets
-        a line splitting it by part: "draw: BookOrbit painted in 420 ms
-        (covers 12 = 310 ms, tile hero 1 = 40 ms, art 3 = 20 ms, rest 50
-        ms)". Covers, catalog cover images, art (pets, decor), snapshots
-        and each dashboard tile type are counted on their own (a cover
-        inside a tile counts once, as a cover). Building the screen is
-        timed too ("draw: built dashboard page in 190 ms"), and the
-        once-a-minute line adds paint and build totals.
-  1.4.0 Each server call now says who made it: "from
-        2-simpleui-sidepanel.lua:830" when a patch called BookOrbit
-        directly, "from BookOrbit" when it was BookOrbit's own tap or
-        timer. The SimpleUI diagnostic (2.13.0+) also reads these, so a
-        slow swipe line lists the server calls made while it ran.
-  1.3.1 Wording only: header and log text rewritten direct and plain;
-        no functionality, behavior, or menu changes.
-  1.3.0 Shared perf core (the same block the SimpleUI and other
-        diagnostics use): it times every BookOrbit and BookOrbit Tweaks
-        timer, logs slow ones with their file, logs screen updates and
-        flashes with who asked for them (so the tweaks' ghosting flash
-        shows up as FLASH lines), logs timers left waiting when the
-        device sleeps, and writes a once-a-minute line with Lua memory
-        and covers built. The 10-second heartbeat timer is gone (no
-        timers rule): while the catalog is open, a timer holding the
-        screen 250 ms+ or a tap 1 s+ is logged instead. Freeze time is
-        now the last line written. Suspend / Resume still log the full
-        window stack.
-  1.2.0 Window stack and early return: Suspend, Resume, heartbeat,
-        openCatalogBrowser exit and onCloseWidget exit now log the
-        full window stack by name (bottom to top), the topmost visible
-        window, and where the BookOrbit catalog sits in the stack (or
-        that it is absent). openCatalogBrowser now logs explicitly
-        when it early-returns because a catalog already exists -- the
-        "nothing happens" case: the call finishes in ~0 ms, shows
-        nothing, and leaves whatever was on top (e.g. the SimpleUI
-        home screen after wake) on top. Paint-time board-cover logging
-        is NOT in this version (that was a separate, not-yet-approved
-        offer); creation-time board-cover logging from v1.1.0 stays.
-  1.1.0 Sleep/wake and covers: Suspend and Resume are now logged (via
-        UIManager broadcast/sendEvent, plus BookOrbit's own _onSuspend /
-        _onResume when it handles them), and the heartbeat pauses while
-        asleep, so a sleep gap no longer looks like a freeze. The
-        catalog-open flag is fixed: it is set on a successful
-        openCatalogBrowser, not read off the plugin instance (v1.0.0's
-        "catalog browser=absent" was wrong). Cover building is logged:
-        buildCoverWidget (path, state, KOReader night mode, the tweaks
-        toggle state, and the finished image's original_in_nightmode
-        flag) for the first 8 covers and every 50th after, plus the
-        first 3 dashboard board cover creations. The tweaks toggle state is also
-        logged at plugin instantiation. v1.0.0's premise note: KOReader
-        core's ImageWidget already defaults original_in_nightmode to
-        true, so the tweaks toggle setting it to true is a no-op on
-        current core -- the cover logging here is what shows where an
-        inverted cover actually comes from.
+Changelog: changelog/2-zz-bookorbit-diagnostics.md
 
 Shared log contract v1: writes tagged lines ("[bookorbit]") to the ONE
 shared diagnostics file:  koreader/diagnostics.log
@@ -160,6 +85,7 @@ Future patch pushes still need TK's go-ahead each time.
 -- Debug timing contract v1 (Add-ons › Debugging): its Logging Time and Stop After,
 -- for every diagnostic or this one, replace the times below (read at start; nothing
 -- set = these defaults), and End Logging Now stops this log until the next start.
+local DIAG_LOAD_KB = collectgarbage("count") -- Lua memory before this file loaded (own cost)
 local DT_ID = "bookorbit"
 local function dtTime(key, default)
     local ok, t = pcall(function() return G_reader_settings:readSetting("debug_timing") end)
@@ -182,7 +108,11 @@ local WINDOW_MIN = dtTime("window_min", 30)
 local WINDOW_S = WINDOW_MIN * 60
 local EXPIRE_S = dtTime("expire_days", 3) * 86400
 local STATE = DataStorage:getDataDir() .. "/bookorbit-diagnostics.state"
-local DIAG_VERSION = "1.6.0"
+local DIAG_VERSION = "1.6.2"
+
+-- 1.6.1: every result kept, nil ones too, so a hooked call hands back its error
+-- codes ({ pcall(...) } with unpack(res, 2) dropped all after the first nil)
+local function packN(...) return { n = select("#", ...), ... } end
 local DIAG_TAG = "bookorbit"
 local SHARED_LOG = DataStorage:getDataDir() .. "/diagnostics.log"
 local SHARED_MAX_BYTES = 2 * 1024 * 1024
@@ -272,6 +202,51 @@ end
 
 local function q(v) return v == nil and "(none)" or tostring(v) end
 
+-- 1.6.2: real memory next to Lua's. Lua's is only what the scripts hold;
+-- covers, images and fonts live outside it, in KOReader's own memory.
+local function readKB(path, key)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local v
+    for l in f:lines() do
+        v = l:match("^" .. key .. ":%s*(%d+)")
+        if v then break end
+    end
+    f:close()
+    return tonumber(v)
+end
+local function memKB()
+    return math.floor(collectgarbage("count")), readKB("/proc/self/status", "VmRSS"),
+        readKB("/proc/meminfo", "MemAvailable") or readKB("/proc/meminfo", "MemFree")
+end
+local function mb(kb) return kb and string.format("%.1f MB", kb / 1024) or "?" end
+local function memText()
+    local lua, rss, free = memKB()
+    return string.format("memory: Lua %s, KOReader %s, device free %s", mb(lua), mb(rss), mb(free))
+end
+-- One reading 3 s after a screen closes: what it really gave back. One at a
+-- time, dropped on sleep (memSleep), only while logging.
+local after_close
+local function memAfterClose(label)
+    local UIM = package.loaded["ui/uimanager"]
+    if not on() or type(UIM) ~= "table" or type(UIM.scheduleIn) ~= "function" then return end
+    if after_close then UIM:unschedule(after_close) end
+    local lua0, rss0 = memKB()
+    after_close = function()
+        after_close = nil
+        if not on() then return end
+        local lua1, rss1 = memKB()
+        log("  3 s after closing %s: %s (Lua %+.1f MB, KOReader %s)", label, memText(), (lua1 - lua0) / 1024,
+            (rss0 and rss1) and string.format("%+.1f MB", (rss1 - rss0) / 1024) or "?")
+    end
+    UIM:scheduleIn(3, after_close)
+end
+local function memSleep()
+    local UIM = package.loaded["ui/uimanager"]
+    if after_close and type(UIM) == "table" then UIM:unschedule(after_close) end
+    after_close = nil
+end
+
 local function connected()
     local ok, NetworkMgr = pcall(require, "ui/network/manager")
     if not ok or type(NetworkMgr) ~= "table" or type(NetworkMgr.isConnected) ~= "function" then
@@ -360,16 +335,18 @@ local function onPowerEvent(handler)
         suspended = true
         suspend_started = os.time()
         if on() then
-            log("Suspend: wifi connected=%s, catalog open=%s, stack=%s",
-                connected(), catalog_open and "yes" or "no", windowStackText())
+            memSleep()
+            log("Suspend: wifi connected=%s, catalog open=%s, stack=%s | %s",
+                connected(), catalog_open and "yes" or "no", windowStackText(), memText())
         end
     elseif handler == "onResume" and suspended then
         suspended = false
         local slept = suspend_started and (os.time() - suspend_started) or nil
         suspend_started = nil
         if on() then
-            log("Resume: slept %s seconds, wifi connected=%s, catalog open=%s, stack=%s",
-                slept and tostring(slept) or "?", connected(), catalog_open and "yes" or "no", windowStackText())
+            log("Resume: slept %s seconds, wifi connected=%s, catalog open=%s, stack=%s | %s",
+                slept and tostring(slept) or "?", connected(), catalog_open and "yes" or "no",
+                windowStackText(), memText())
         end
     end
 end
@@ -439,7 +416,7 @@ local function timed(tbl, key, label, state_fn)
         if not on() then return f(...) end
         log(">> %s", label)
         local t0 = now_ms()
-        local res = { pcall(f, ...) }
+        local res = packN(pcall(f, ...))
         local took = now_ms() - t0
         if not res[1] then
             log("<< %s FAILED after %d ms: %s", label, took, tostring(res[2]))
@@ -451,7 +428,7 @@ local function timed(tbl, key, label, state_fn)
             if ok and s then extra = "; " .. tostring(s) end
         end
         log("<< %s done in %d ms%s", label, took, extra)
-        return unpack(res, 2)
+        return unpack(res, 2, res.n)
     end
     log("hook %s: applied", label)
     return true
@@ -507,7 +484,7 @@ local function timedApi(tbl, key, label)
         local caller = callerOf()
         log(">> %s %s %s (wifi connected=%s) from %s", label, q(method), clean_path, connected(), caller)
         local t0 = now_ms()
-        local res = { pcall(f, self, method, path, ...) }
+        local res = packN(pcall(f, self, method, path, ...))
         local took = now_ms() - t0
         pcall(noteNet, label, q(method), clean_path, took, caller)
         if not res[1] then
@@ -520,7 +497,7 @@ local function timedApi(tbl, key, label)
             (type(second) == "string" and (#second <= 120 and second or second:sub(1, 120) .. "...")) or
             ("(" .. type(second) .. ")")
         log("<< %s %s done in %d ms, result=%s (from %s)", label, q(method), took, second_txt, caller)
-        return unpack(res, 2)
+        return unpack(res, 2, res.n)
     end
     log("hook %s: applied", label)
     return true
@@ -674,10 +651,10 @@ local function installDrawTiming()
     end
     local function timed(cat, f, ...)
         if not enter(cat) then return f(...) end
-        local res = { pcall(f, ...) }
+        local res = packN(pcall(f, ...))
         leave()
         if not res[1] then error(res[2], 0) end
-        return unpack(res, 2)
+        return unpack(res, 2, res.n)
     end
 
     -- Wrap a widget class's paintTo once, found from an instance.
@@ -746,7 +723,7 @@ local function installDrawTiming()
             if not on() then return orig(...) end
             local t0 = now_us()
             build_depth = build_depth + 1
-            local res = { pcall(orig, ...) }
+            local res = packN(pcall(orig, ...))
             build_depth = build_depth - 1
             local took = now_us() - t0
             -- a dashboard page built inside a catalog page counts once in
@@ -759,7 +736,7 @@ local function installDrawTiming()
                     build_depth > 0 and " (inside the one below)" or "")
             end
             if not res[1] then error(res[2], 0) end
-            return unpack(res, 2)
+            return unpack(res, 2, res.n)
         end
     end
     local ok_cat, Catalog = pcall(require, "bookorbit_catalog")
@@ -785,7 +762,7 @@ local function installDrawTiming()
             if not on() or frame then return orig_paint(self, ...) end
             frame, stack = { parts = {} }, {}
             local t0 = now_us()
-            local res = { pcall(orig_paint, self, ...) }
+            local res = packN(pcall(orig_paint, self, ...))
             local took = now_us() - t0
             local parts = frame.parts
             frame = nil
@@ -803,7 +780,7 @@ local function installDrawTiming()
                 log("draw: BookOrbit painted in %d ms (%s)", math.floor(took / 1000), table.concat(bits, ", "))
             end
             if not res[1] then error(res[2], 0) end
-            return unpack(res, 2)
+            return unpack(res, 2, res.n)
         end
         log("draw timing: applied")
     else
@@ -872,7 +849,7 @@ local function hookPlugin(plugin)
                         log(">> plugin:openCatalogBrowser")
                     end
                     local t0 = now_ms()
-                    local res = { pcall(f, ...) }
+                    local res = packN(pcall(f, ...))
                     local took = now_ms() - t0
                     if not res[1] then
                         log("<< plugin:openCatalogBrowser FAILED after %d ms: %s", took, tostring(res[2]))
@@ -890,10 +867,10 @@ local function hookPlugin(plugin)
                         -- (v1.0.0 always read "absent" for this instance).
                         catalog_open = true
                         if type(caller) == "table" then catalog_widget = caller.catalog_browser end
-                        log("<< plugin:openCatalogBrowser done in %d ms; %s; stack=%s",
-                            took, openState(plugin), windowStackText())
+                        log("<< plugin:openCatalogBrowser done in %d ms; %s; stack=%s | %s",
+                            took, openState(plugin), windowStackText(), memText())
                     end
-                    return unpack(res, 2)
+                    return unpack(res, 2, res.n)
                 end
                 log("hook plugin:openCatalogBrowser: applied")
             else
@@ -921,12 +898,13 @@ local function hookPlugin(plugin)
                     Catalog[name] = function(...)
                         if not on() then return f(...) end
                         log(">> catalog:onCloseWidget")
-                        local res = { pcall(f, ...) }
+                        local res = packN(pcall(f, ...))
                         if res[1] then catalog_open = false; catalog_widget = nil end
-                        log("<< catalog:onCloseWidget %s; stack=%s",
-                            res[1] and "done" or ("FAILED: " .. tostring(res[2])), windowStackText())
+                        log("<< catalog:onCloseWidget %s; stack=%s | %s",
+                            res[1] and "done" or ("FAILED: " .. tostring(res[2])), windowStackText(), memText())
+                        if res[1] then memAfterClose("BookOrbit") end
                         if not res[1] then error(res[2], 0) end
-                        return unpack(res, 2)
+                        return unpack(res, 2, res.n)
                     end
                     log("hook catalog:onCloseWidget: applied")
                 else
@@ -1270,19 +1248,42 @@ do
             return false
         end
         local st = { since = os.time(), runs = 0, ms = 0, max = 0, max_src = nil, dirty = 0, flashes = 0 }
+        -- real memory next to Lua's: covers, images and fonts live outside Lua
+        local function cReadKB(path, key)
+            local fh = io.open(path, "r")
+            if not fh then return nil end
+            local v
+            for l in fh:lines() do
+                v = l:match("^" .. key .. ":%s*(%d+)")
+                if v then break end
+            end
+            fh:close()
+            return tonumber(v)
+        end
+        local function cMB(v) return v and string.format("%.1f MB", v / 1024) or "?" end
+        local function cMemText()
+            return string.format("memory: Lua %s, KOReader %s, device free %s",
+                cMB(collectgarbage("count")),
+                cMB(cReadKB("/proc/self/status", "VmRSS")),
+                cMB(cReadKB("/proc/meminfo", "MemAvailable") or cReadKB("/proc/meminfo", "MemFree")))
+        end
         local function summary(force)
             if not force and os.time() - st.since < 60 then return end
             if st.runs > 0 or st.dirty > 0 then
                 local extra = o.extra and o.extra() or nil
-                o.log("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | Lua memory %.1f MB%s",
+                o.log("perf (last %d s): %s timers ran %d times, %d ms in all, slowest %d ms%s | screen updates asked %d, flashes %d | %s%s",
                     os.time() - st.since, o.name, st.runs, st.ms, st.max,
                     st.max_src and (" (" .. st.max_src .. ")") or "", st.dirty, st.flashes,
-                    collectgarbage("count") / 1024, extra and (" | " .. extra) or "")
+                    cMemText(), extra and (" | " .. extra) or "")
             end
             st.since, st.runs, st.ms, st.max, st.max_src, st.dirty, st.flashes = os.time(), 0, 0, 0, nil, 0, 0
         end
         local FLASH = { flashui = true, full = true, flashpartial = true }
-        local client = { on = o.on }
+        local client = { on = o.on, targets = o.targets }
+        if o.load_kb and pcall(o.on) and o.on() then
+            o.log("own cost: %s added %.1f MB of Lua memory while it loaded | %s", o.name,
+                (collectgarbage("count") - o.load_kb) / 1024, cMemText())
+        end
         function client.handle(kind, a, b, c)
             if kind == "timer" then
                 local src = DiagCore.where(a)
@@ -1313,12 +1314,13 @@ do
                     if mine(src) then by[src] = (by[src] or 0) + 1; n = n + 1 end
                 end
                 if n == 0 then
-                    o.log("going to sleep: no %s timers left waiting", o.name)
+                    o.log("going to sleep: no %s timers left waiting | %s", o.name, cMemText())
                 else
                     local bits = {}
                     for src, k in pairs(by) do bits[#bits + 1] = k .. " x " .. src end
                     table.sort(bits)
-                    o.log("going to sleep: %d %s timers still waiting (!): %s", n, o.name, table.concat(bits, ", "))
+                    o.log("going to sleep: %d %s timers still waiting (!): %s | %s", n, o.name,
+                        table.concat(bits, ", "), cMemText())
                 end
                 return
             elseif kind == "warn" then
@@ -1336,11 +1338,12 @@ end
 
 -- BookOrbit's own files and the tweaks patch
 DiagCore.client({
+    load_kb = DIAG_LOAD_KB,
     name = "BookOrbit",
     targets = { "2-bookorbit-tweaks.lua", "bookorbit.koplugin/" },
     log = log,
     on = on,
     errors = false, -- BookOrbit's own warnings and errors are caught above
     busy = function() return catalog_open end,
-    extra = function() return "covers built " .. cover_count .. " | " .. drawSummary() end,
+    extra = function() return "covers built " .. cover_count .. " | " .. drawSummary() .. " | " .. memText() end,
 })

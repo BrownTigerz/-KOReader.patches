@@ -1,131 +1,9 @@
 -- ShelfSync tweaks (one patch, put in koreader/patches/ and restart)
 --
--- Version 1.14.3
--- Changelog:
---   1.14.3   Polish for release: "link restored" and "status question
---            skipped" go to the ShelfSync diagnostic only (while it's
---            logging), not crash.log.
---   1.14.2   Settings menu: the tweaks' settings are in one Settings ›
---            Tweaks submenu instead of mixed in with ShelfSync's own, in
---            three groups: Auto Re-login; Retry Autolink, Remember Links,
---            One "Linked To" Note, Remember Ignore; Hide Providers. Same
---            saved settings, nothing resets.
---   1.14.1   Remember Links also keeps books that were already linked
---            (before 1.14.0, or another way) the next time they open, so
---            they don't need linking again first.
---   1.14.0   A quieter book open (each on by default, Settings toggles):
---            Remember Links: links are also kept by the book file's
---            fingerprint, so a book removed and downloaded again gets them
---            back at once (no search, no "Linked to" notes); unlinking by
---            hand forgets it. Remember Ignore: Ignore on "marked Read on ...
---            Mark it as Currently Reading?" sticks for that book and site
---            while its status there stays the same. One "Linked To" Note:
---            a book open that links several sites shows one note naming
---            them all. Kept in shelfsync_tweaks_memory.lua (up to 500
---            books). The note's 2 s wait is dropped on sleep.
---   1.13.1   Two cards in Bookshelf's book menu (hold a book) and the file
---            browser's long-press menu: "ShelfSync: Link This Book" links
---            just that book to the site you pick (Goodreads, Hardcover,
---            StoryGraph; a site it's already linked to shows its link),
---            shown to confirm first, nothing changed on the site; and
---            "ShelfSync: Link All Books" opens the Link All Books list.
---            Clean-up: two unused locals removed.
---   1.13.0   Link All Books (Link & Update › Link All Books, file browser
---            only): links every unlinked book to Goodreads, Hardcover or
---            StoryGraph in one pass, for people without Bookshelf's
---            Hardcover auto-link too. It uses ShelfSync's own matching
---            (embedded id, ISBN, then title + author, as set in ShelfSync's
---            Auto-link settings) but not its link step, so nothing changes
---            on the site (no Currently Reading, no edition change); the
---            link is written to the book's settings only. Slow on purpose
---            (one book every 10 s Goodreads, 12 s StoryGraph, 3 s
---            Hardcover), stops after 3 errors in a row, on sleep, when a
---            book opens, or with a tap. The matches are shown first: tap
---            one to skip it, then Save. StoryGraph skips audio-only
---            editions and uses the edition you already have. Checked
---            against ShelfSync 1.8.3.
---   1.12.1   A Goodreads / StoryGraph request that stopped with an error
---            (instead of returning) left "a tap can't cancel this" set, so
---            the next unrelated background task anywhere in KOReader
---            couldn't be cancelled by a tap either. It's cleared however
---            the request ends now.
---   1.12.0   Progress updates that keep failing on and off: ShelfSync runs
---            each Goodreads / StoryGraph request in a background task that
---            any tap on the screen cancels, so turning pages while a book
---            opened killed the security-token fetch ("Could not extract
---            CSRF token for progress update", then StoryGraph's sign-in
---            redirect). Those requests now run without being cancelled by
---            taps (still in the background, still with ShelfSync's own
---            10-15 s network timeouts); a request ShelfSync shows its own
---            message for is unchanged. If a progress update still fails
---            for want of a token it's retried once at once with a fresh
---            one, and only if that fails too a popup says so. The routine
---            Goodreads lines (search fallback, token retry) moved from
---            crash.log to the ShelfSync diagnostic (1.2.0+); a leftover
---            comment above the Amazon sign-in code is gone, and the last 9
---            `_` loop variables are renamed `_i` / `_k` (same sweep as the other patches).
---   1.11.20  Clean-up: the vendored Goodreads storage module (never
---            required by anything), unused
---            requires and two empty checks left from the tracer are gone.
---   1.11.19  Sleep ends a sync that's still running: its 2-minute Wi-Fi
---            safety net and 60 s BookOrbit-step timeout are stopped and
---            the sync is wrapped up there and then (sleep turns Wi-Fi off
---            anyway, and the sync was already dropped on wake). Before,
---            both timers waited through sleep, and after waking the safety
---            net could switch off the Wi-Fi that reconnected on wake.
---            Leftover comments from the 1.11.18 trim removed.
---   1.11.18  Trim: 20 unused vendored login-module methods and the inert
---            Goodreads login tracer (its enable switch was never wired,
---            so it never logged anything) are gone. No behavior change:
---            login, Sync All and the BookOrbit chain untouched.
---   1.11.17  Sync All chain fix: look up the running BookOrbit instance
---            (ReaderUI's "bookorbit" module), not the plugin class table
---            from the loader — the class has no settings or open book, so
---            1.11.16 always skipped BookOrbit as "not logged in".
---   1.11.16  Sync All now chains BookOrbit when it is installed: after
---            ShelfSync syncs the current book, BookOrbit syncs that same
---            book, then Wi-Fi goes off. BookOrbit absent = ShelfSync-only,
---            unchanged. The BookOrbit step pre-checks login, book open and
---            book capture first, and has a 60 s timeout, so a BookOrbit
---            sync that can't start or never reports back can't hold
---            Wi-Fi on.
---   1.11.15  Two more of this patch's timers no longer sit through sleep.
---            (1) The autolink retry 5 s after Wi-Fi connects (one per
---            provider): cancelled on sleep (it checked for sleep when it
---            fired anyway; the next connect schedules it again). (2) A sync
---            still waiting for Wi-Fi to settle when the device sleeps: its
---            wait is stopped and the sync abandoned there and then, Wi-Fi
---            lease released, instead of after waking (where it stopped
---            anyway). The device turns Wi-Fi off for sleep itself, so it
---            isn't switched off a second time.
---   1.11.14  Nothing of ShelfSync's left waiting through sleep that sleep
---            was meant to stop. (1) ShelfSync's retry scheduler: on sleep it
---            "clears" its retries, but never recorded them, so a book-info
---            retry (scheduler.lua) stayed queued and ran after waking with
---            Wi-Fi off. Retries are now recorded and really cancelled when
---            it clears. (2) This patch's own "Retrying ·" pass (5 s after a
---            failed sync): put to sleep in that gap, the timer sat in the
---            queue through sleep. It's cancelled on sleep now, and the
---            update's Wi-Fi is released on wake, as before. Found by the
---            ShelfSync diagnostics' sleep check.
---   1.11.13  Updates and syncs no longer leave their 2-minute Wi-Fi safety
---            timer waiting after they finish normally (it did nothing when
---            it fired, but sat in the queue, through sleep). Found by the
---            ShelfSync diagnostics' perf core. No change to Wi-Fi handling.
---   1.11.12  Upstream ShelfSync LibraryThing provider: update-all skips
---            tracks_progress == false engines (no more spurious "Failed"
---            warning + wasted retry for LibraryThing-linked books);
---            Hide Providers gains a LibraryThing toggle.
---   1.11.11  Title case for all menu/item/button texts (menu entries,
---            submenu titles, toggle rows, dialog titles and button labels).
---            Notification/toast strings and upstream wording matchers
---            unchanged.
---   1.11.10  Shared notification contract v1: styledNote falls back to
---            ReadMastery's _G.__readmastery_note when Network Tweaks is
---            absent (or its shared note doesn't handle it).
---   1.11.9   Header only: bundled login code is a goodreadskosync 1.15.0
---            snapshot (was mislabeled 2.0.0). No behavior change.
--- Checked against: ShelfSync 1.8.3, goodreadskosync 1.15.0 (bundled login code)
+-- Version 1.16.2
+-- Changelog: changelog/2-shelfsync-tweaks.md
+--
+-- Checked against: ShelfSync 1.8.5, goodreadskosync 1.15.0 (bundled login code)
 -- https://github.com/BrownTigerz/-KOReader.patches
 --
 -- 1) Goodreads email + password "Log in" (code bundled from goodreadskosync,
@@ -159,7 +37,7 @@
 
 local userpatch = require("userpatch")
 
-local PATCH_VERSION = "1.14.3"
+local PATCH_VERSION = "1.16.2"
 require("logger").info("ShelfSync tweaks v" .. PATCH_VERSION .. " loaded")
 
 -- In-memory caches, shared across ShelfSync re-inits (the hook below runs
@@ -1923,6 +1801,17 @@ userpatch.registerPatchPluginFunc("shelfsync", function(plugin)
         if type(orig_onSuspend) == "function" then
             SyncEngine.onSuspend = function(self, ...)
                 CACHE.sleep_gen = CACHE.sleep_gen + 1
+                -- Quiet Sleep And Wake (1.16.0): which engines heard this sleep
+                local qs = CACHE.quiet
+                if qs and qs.holding then qs.engines[#qs.engines + 1] = self end
+                if qs then qs.wait_turn = false end
+                -- ShelfSync's wake look-up (2 s after waking) or a read-cache
+                -- retry still waiting: never left to run through sleep, where
+                -- it could turn Wi-Fi back on (seen Dec 7: "had to kill Wi-Fi").
+                -- ShelfSync starts it again on the next wake.
+                if type(self.startReadCache) == "function" then
+                    UIManager:unschedule(self.startReadCache)
+                end
                 -- A merged "Linked to" note waiting: dropped (no timer through sleep)
                 local ln = CACHE.linked_note
                 if ln then
@@ -1971,12 +1860,25 @@ userpatch.registerPatchPluginFunc("shelfsync", function(plugin)
                         require("logger").warn("ShelfSync tweaks: stopping a Wi-Fi wait for sleep failed: " .. tostring(err_w))
                     end
                 end
-                return orig_onSuspend(self, ...)
+                -- 1.16.1: Quiet Sleep And Wake's 5-page minimum applies to this
+                -- call only (sleep), not to a book closing
+                if qs then qs.in_suspend = true end
+                local function after(...)
+                    if qs then qs.in_suspend = false end
+                    return ...
+                end
+                return after(orig_onSuspend(self, ...))
             end
         end
         local orig_onResume = SyncEngine.onResume
         if type(orig_onResume) == "function" then
             SyncEngine.onResume = function(self, ...)
+                -- 1.16.2: a new wake (once for all engines): queued progress waits for a page turn
+                local qs = CACHE.quiet
+                if qs and not qs.wait_turn then
+                    qs.wake_gen = (qs.wake_gen or 0) + 1
+                    qs.wait_turn = true
+                end
                 local list = CACHE.after_wake
                 if #list > 0 then
                     CACHE.after_wake = {}
@@ -2096,6 +1998,231 @@ userpatch.registerPatchPluginFunc("shelfsync", function(plugin)
         end
     end
 
+    -- Quiet Sleep And Wake (1.16.0, off) -------------------------------------
+    -- With ShelfSync's "Sync only when a reading session ends", ShelfSync sends
+    -- the final position when it hears the device is going to sleep. But
+    -- KOReader turns Wi-Fi off *before* it tells plugins about sleep, so that
+    -- update never had Wi-Fi: it was queued and sent after the next wake (the
+    -- look-ups and sends that slowed every wake). With this on, sleep keeps
+    -- Wi-Fi up for ShelfSync's send (sleep screen already showing), then turns
+    -- it off as soon as the send is done, or after 5 s at most. Never turns
+    -- Wi-Fi on; a send that doesn't finish stays queued, as before.
+    do
+        local Device = require("device")
+        local NetworkMgr = require("ui/network/manager")
+        local QUIET_MAX_S = 5
+        local QUIET_STEP_S = 0.25
+        if not CACHE.quiet then
+            CACHE.quiet = { holding = false, waiting = false, held_off = false, engines = {} }
+        end
+        local QS = CACHE.quiet
+        QS.tweak = tweak
+        QS.trace = function(...)
+            local t = package.loaded.shelfsync_tweaks_trace
+            if type(t) == "function" then pcall(t, ...) end
+        end
+        -- 1.16.1 (TK): at sleep, under 5 pages since the last sync sends nothing; the
+        -- pages add up for next time. A book closing still sends what changed.
+        local QUIET_MIN_PAGES = 5
+        local ok_seq, SE = pcall(require, "shelfsync/lib/common/sync_engine")
+        if ok_seq and type(SE) == "table" and type(SE._sessionEndProgress) == "function"
+                and not SE.__ss_quiet_min_patched then
+            SE.__ss_quiet_min_patched = true
+            local orig_sep = SE._sessionEndProgress
+            SE._sessionEndProgress = function(self, ...)
+                local value, update_type, book, filename = orig_sep(self, ...)
+                if not value or not QS.in_suspend or not QS.tweak("quiet_sleep_wake") then
+                    return value, update_type, book, filename
+                end
+                local ok, short = pcall(function()
+                    local base
+                    local synced = self.state.synced_progress
+                    if synced and synced.update_type == update_type
+                            and tostring(synced.book_id) == tostring(book.book_id)
+                            and tostring(synced.edition_id) == tostring(book.edition_id) then
+                        base = synced.value
+                    end
+                    local remote = self.provider:getRemoteProgress(self.state.book_status, update_type)
+                    if type(remote) == "number" and (not base or remote > base) then base = remote end
+                    if type(base) ~= "number" then return false end -- nothing to compare with: send
+                    local need = QUIET_MIN_PAGES
+                    if update_type == "percentage" then
+                        local pages = self.ui.document:getPageCount()
+                        if type(pages) ~= "number" or pages <= 0 then return false end
+                        need = QUIET_MIN_PAGES / pages * 100
+                    end
+                    if value - base < need then
+                        local pct = update_type == "percentage"
+                        QS.trace(string.format("quiet sleep: %s: %s is less than %d pages past"
+                            .. " the last sync (%s), not sent", tostring(self.label),
+                            pct and (tostring(value) .. "%") or ("page " .. tostring(value)),
+                            QUIET_MIN_PAGES, pct and (tostring(base) .. "%") or ("page " .. tostring(base))))
+                        return true
+                    end
+                    return false
+                end)
+                if ok and short then return nil end
+                return value, update_type, book, filename
+            end
+        end
+        -- 1.16.2 (TK Dec 11: no risky Wi-Fi at sleep): while the sleep screen is up,
+        -- ShelfSync may not turn Wi-Fi on (its "Enable wifi on demand" did, inside
+        -- KOReader's sleep window; once the Kobo had to kill it to sleep). Wi-Fi
+        -- already on: sends as before. Off: the progress stays queued.
+        local ok_awq, AW = pcall(require, "shelfsync/lib/common/auto_wifi")
+        if ok_awq and type(AW) == "table" and type(AW.withWifi) == "function"
+                and not AW.__ss_quiet_patched then
+            AW.__ss_quiet_patched = true
+            local orig_with = AW.withWifi
+            AW.withWifi = function(self, callback, ...)
+                if QS.tweak("quiet_sleep_wake") and Device.screen_saver_mode then
+                    local ok_on, on = pcall(NetworkMgr.isWifiOn, NetworkMgr)
+                    if ok_on and not on then
+                        QS.trace("quiet sleep: " .. tostring(self.label)
+                            .. ": Wi-Fi is off, not turned on while going to sleep; kept queued")
+                        local Tr = require("ui/trapper")
+                        local function run() callback(false, nil) end
+                        if Tr.isWrapped and Tr:isWrapped() then run() else Tr:wrap(run) end
+                        return
+                    end
+                end
+                return orig_with(self, callback, ...)
+            end
+        end
+        -- What was queued at sleep goes out on the first page turn after waking (the
+        -- Kobo fully awake, so ShelfSync may turn Wi-Fi on the usual way), not the
+        -- moment Wi-Fi comes back on wake. Closing the book sends at once, as before.
+        QS.wake_gen = QS.wake_gen or 0
+        if ok_seq and type(SE) == "table" and not SE.__ss_quiet_wake_patched
+                and type(SE.flushPendingUpdates) == "function"
+                and type(SE.onPageUpdate) == "function" then
+            SE.__ss_quiet_wake_patched = true
+            local orig_flush = SE.flushPendingUpdates
+            SE.flushPendingUpdates = function(self, done, ...)
+                if QS.wait_turn and QS.tweak("quiet_sleep_wake") and self._ss_turn_gen ~= QS.wake_gen then
+                    QS.trace("quiet sleep: " .. tostring(self.label)
+                        .. ": queued progress waits for the first page turn")
+                    if type(done) == "function" then return done() end
+                    return
+                end
+                return orig_flush(self, done, ...)
+            end
+            local orig_page = SE.onPageUpdate
+            SE.onPageUpdate = function(self, ...)
+                if QS.wait_turn and self._ss_turn_gen ~= QS.wake_gen and QS.tweak("quiet_sleep_wake") then
+                    self._ss_turn_gen = QS.wake_gen
+                    local engine = self
+                    UIManager:nextTick(function() pcall(engine.flushPendingUpdates, engine) end)
+                end
+                return orig_page(self, ...)
+            end
+            if type(SE.onDocumentClose) == "function" then
+                local orig_close = SE.onDocumentClose
+                SE.onDocumentClose = function(self, ...)
+                    self._ss_turn_gen = QS.wake_gen -- closing the book always sends
+                    return orig_close(self, ...)
+                end
+            end
+        end
+        if not Device.__ss_quiet_patched and type(Device.onPowerEvent) == "function"
+                and type(NetworkMgr.disableWifi) == "function" then
+            Device.__ss_quiet_patched = true
+            local orig_disable = NetworkMgr.disableWifi
+            NetworkMgr.disableWifi = function(nm, ...)
+                if QS.holding then
+                    QS.held_off = true
+                    return
+                end
+                return orig_disable(nm, ...)
+            end
+            local function sessionEndOn(engine)
+                local ok, on = pcall(function() return engine.settings:syncOnSessionEnd() end)
+                return ok and on == true
+            end
+            -- Does this engine still have the book's final position to send?
+            local function stillPending(engine)
+                local ok, pending = pcall(function()
+                    if not (engine.ui and engine.ui.document) then return false end
+                    local file = engine.ui.document.file
+                    local book = engine:_syncedBook(file)
+                    local queued = book and engine.settings.pending_updates:get(file, book)
+                    return queued ~= nil and queued.progress ~= nil
+                end)
+                return ok and pending == true
+            end
+            local function finish(why)
+                if QS.step then UIManager:unschedule(QS.step) end
+                QS.step = nil
+                QS.waiting = false
+                QS.engines = {}
+                -- Woke up meanwhile: leave Wi-Fi as it is
+                if not Device.screen_saver_mode then
+                    QS.trace("quiet sleep: woke during the wait, Wi-Fi left on (" .. why .. ")")
+                    return
+                end
+                QS.trace("quiet sleep: Wi-Fi off (" .. why .. ")")
+                if NetworkMgr:isWifiOn() then
+                    local ok, err = pcall(orig_disable, NetworkMgr)
+                    if not ok then
+                        require("logger").warn("ShelfSync tweaks: turning Wi-Fi off for sleep failed: "
+                            .. tostring(err))
+                    end
+                end
+            end
+            local function startWait()
+                QS.waiting = true
+                local t0 = os.time()
+                local elapsed = 0
+                QS.step = function()
+                    -- 1.16.2: real time (timer steps run late while the device is busy)
+                    elapsed = os.difftime(os.time(), t0)
+                    local left = 0
+                    for _i, e in ipairs(QS.engines) do
+                        if stillPending(e) then left = left + 1 end
+                    end
+                    if left == 0 then return finish("sent in about " .. elapsed .. " s") end
+                    if not Device.screen_saver_mode then return finish("woke") end
+                    if elapsed >= QUIET_MAX_S then
+                        return finish("gave up after " .. QUIET_MAX_S .. " s, kept queued")
+                    end
+                    UIManager:scheduleIn(QUIET_STEP_S, QS.step)
+                end
+                UIManager:scheduleIn(QUIET_STEP_S, QS.step)
+            end
+            local function ready()
+                if not QS.tweak("quiet_sleep_wake") or QS.waiting then return false end
+                local RUI = package.loaded["apps/reader/readerui"]
+                if not (RUI and RUI.instance and RUI.instance.document) then return false end
+                local ok, conn = pcall(NetworkMgr.isConnected, NetworkMgr)
+                return ok and conn == true
+            end
+            local orig_power = Device.onPowerEvent
+            Device.onPowerEvent = function(dev, ev, ...)
+                local hold = (ev == "Power" or ev == "Suspend") and not dev.screen_saver_mode and ready()
+                if not hold then return orig_power(dev, ev, ...) end
+                QS.holding, QS.held_off, QS.engines = true, false, {}
+                local r = pack(pcall(orig_power, dev, ev, ...))
+                QS.holding = false
+                if QS.held_off then
+                    -- Only engines with session-end sync have a send to wait for
+                    local list = {}
+                    for _i, e in ipairs(QS.engines) do
+                        if sessionEndOn(e) and stillPending(e) then list[#list + 1] = e end
+                    end
+                    QS.engines = list
+                    if #list > 0 then
+                        QS.trace("quiet sleep: holding Wi-Fi for " .. #list .. " ShelfSync send(s)")
+                        startWait()
+                    else
+                        finish("nothing to send")
+                    end
+                end
+                if not r[1] then error(r[2], 0) end
+                return unpack(r, 2, r.n)
+            end
+        end
+    end
+
     -- Toggles in ShelfSync > Settings, just above "Verbose logging"
     local ok_cm, CommonMenu = pcall(require, "shelfsync/lib/common/menu")
     if ok_cm and CommonMenu and not CommonMenu.__ss_tweaks_patched then
@@ -2107,6 +2234,39 @@ userpatch.registerPatchPluginFunc("shelfsync", function(plugin)
                 callback = function() setTweak(key, not tweak(key)) end,
                 hold_callback = function() notify(help) end,
             }
+        end
+        -- Quiet Sleep And Wake: in ShelfSync's own Progress tracking settings,
+        -- right under "Sync only when a reading session ends" (TK, m71)
+        local orig_tracking = CommonMenu.getTrackingSubMenuItems
+        if type(orig_tracking) == "function" then
+            CommonMenu.getTrackingSubMenuItems = function(self, ...)
+                local items = orig_tracking(self, ...)
+                if type(items) ~= "table" then return items end
+                local at
+                for i, item in ipairs(items) do
+                    if item.text == _("Sync only when a reading session ends") then at = i; break end
+                end
+                if not at then return items end
+                local session_item = items[at]
+                local quiet = toggle(_("Quiet Sleep And Wake"), "quiet_sleep_wake",
+                    _("Going to sleep never turns Wi-Fi on for ShelfSync (the one risky "
+                        .. "moment). If Wi-Fi is already on, your progress is sent as the Kobo goes to "
+                        .. "sleep (it waits up to 5 seconds). If it's off, your progress stays queued and "
+                        .. "goes out on your first page turn after waking, once the Kobo is fully awake. "
+                        .. "Closing the book always sends right away.\n\nUnder 5 pages since the last "
+                        .. "sync, nothing is sent at sleep; the pages add up for next time.\n\nWorks with "
+                        .. "\"Sync only when a reading session ends\". Added by the ShelfSync Tweaks "
+                        .. "patch."))
+                quiet.enabled_func = function()
+                    local ok, on = pcall(function() return self.settings:syncOnSessionEnd() end)
+                    return ok and on == true
+                end
+                -- The separator moves below the new row
+                quiet.separator = session_item.separator
+                session_item.separator = nil
+                table.insert(items, at + 1, quiet)
+                return items
+            end
         end
         local orig_getSubMenuItems = CommonMenu.getSubMenuItems
         CommonMenu.getSubMenuItems = function(self)
@@ -2203,7 +2363,7 @@ userpatch.registerPatchPluginFunc("shelfsync", function(plugin)
         local out = {}
         for _i, entry in ipairs(activeEngines(app)) do
             local found = false
-            for _i, item in ipairs(providerItems(entry)) do
+            for _j, item in ipairs(providerItems(entry)) do
                 local t = itemText(item)
                 if t:find("^Link book") or t:find("^Linked book") then
                     local orig = item.text_func
@@ -2232,7 +2392,7 @@ userpatch.registerPatchPluginFunc("shelfsync", function(plugin)
         local out = {}
         for _i, entry in ipairs(activeEngines(app)) do
             local found = false
-            for _i, item in ipairs(providerItems(entry)) do
+            for _j, item in ipairs(providerItems(entry)) do
                 if itemText(item) == _("Update status") then
                     out[#out + 1] = {
                         text = entry.label,
